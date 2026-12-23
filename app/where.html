@@ -1,0 +1,15 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>ADK · your location</title>
+<style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 30% 20%,#3a2a78,#0b0a1a 60%);color:#efeaff;font:16px -apple-system,"Segoe UI",sans-serif;text-align:center;padding:24px}div{max-width:430px;padding:36px;border-radius:24px;background:rgba(255,255,255,.08);border:1px solid rgba(200,180,255,.35)}h1{font-size:24px;margin:0 0 10px}p{line-height:1.5;margin:0;color:#d6cff3}</style>
+<div><h1 id="h">Finding your location…</h1><p id="p">Your browser asks for permission: press Allow. Your position stays in this browser. Only the name of the city goes to ADK on this computer.</p></div>
+<script>
+/* Opened by ADK on the owner's own Mac. The city is found here on the page; only its name goes back, to ADK on this same computer. */
+const m = /^#(\d{2,5})\.([0-9a-f]{32})$/.exec(location.hash), say = (h, p) => { document.getElementById('h').textContent = h; document.getElementById('p').textContent = p; };
+history.replaceState(null, '', location.pathname);
+const back = o => location.replace('http://127.0.0.1:' + m[1] + '/where.html#' + new URLSearchParams({code: m[2], ...o}));
+function city(la, lo) { const k = Math.cos(la * Math.PI / 180); let cc = '', best = null, far = 1e9;
+  for (const l of CITIES.split('\n')) { if (l[0] === '=') { cc = l.slice(1); continue; } const c = l.split('\t'); for (let i = 1; i < c.length; i++) { const j = c[i].indexOf(','), a = c[i].slice(0, j) / 100 - la; if (a > 1.5 || a < -1.5) continue; let b = Math.abs(c[i].slice(j + 1) / 100 - lo); if (b > 180) b = 360 - b; const d = a * a + b * b * k * k; if (d < far) { far = d; best = {cc, city: c[0]}; } } }
+  return far < 1.5 ? best : null; }
+if (!m) say('Open this from ADK', 'Press "Use exact location" in ADK on your computer.');
+else { const s = document.createElement('script'); s.src = 'cities.js'; const ready = new Promise((ok, no) => { s.onload = ok; s.onerror = no; }); document.head.appendChild(s);
+  navigator.geolocation.getCurrentPosition(async p => { try { await ready; const c = city(p.coords.latitude, p.coords.longitude); back(c || {why: 8}); } catch (e) { back({why: 2}); } }, e => back({why: e.code}), {enableHighAccuracy: true, timeout: 45000, maximumAge: 0}); }
+</script></html>

@@ -1,7 +1,7 @@
 /* ADK web app: carries every question of the page to the owner's own computer through the online account, and brings the answer back.
    Nothing secret is written here. The key below is the public one: it only opens the log in, and everybody can reach only their own computer. */
 'use strict';
-const CLOUD = 'https://ngafjbggpstonqchbsol.supabase.co', KEY = 'sb_publishable_v8KFATpz7vD3DgqR6NDv_Q_d5u0Y26z', V = '7b83f087c098';
+const CLOUD = 'https://ngafjbggpstonqchbsol.supabase.co', KEY = 'sb_publishable_v8KFATpz7vD3DgqR6NDv_Q_d5u0Y26z', V = '457993f47bcb';
 const BASE = new URL(self.registration.scope).pathname, SHELL = 'shell-' + V, FILES = ['', 'phone.html', 'phone.js', 'phone.css', 'gate.js', 'gate.css', 'icon.png', 'manifest.json'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(SHELL).then(c => Promise.all(FILES.map(f => c.add(new Request(BASE + f, {cache: 'reload'})))))); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith('shell-') && n !== SHELL).map(n => caches.delete(n)))).then(() => self.clients.claim())));
