@@ -1,0 +1,1 @@
+{"name": "ADK AI bot trading", "short_name": "ADK bot", "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#0b0a1a", "theme_color": "#0b0a1a", "icons": [{"src": "icon.png", "sizes": "512x512", "type": "image/png"}]}
