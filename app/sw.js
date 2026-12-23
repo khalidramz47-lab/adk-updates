@@ -1,7 +1,7 @@
 /* ADK web app: carries every question of the page to the owner's own computer through the online account, and brings the answer back.
    Nothing secret is written here. The key below is the public one: it only opens the log in, and everybody can reach only their own computer. */
 'use strict';
-const CLOUD = 'https://ngafjbggpstonqchbsol.supabase.co', KEY = 'sb_publishable_v8KFATpz7vD3DgqR6NDv_Q_d5u0Y26z', V = 'd010211ea7fe';
+const CLOUD = 'https://ngafjbggpstonqchbsol.supabase.co', KEY = 'sb_publishable_v8KFATpz7vD3DgqR6NDv_Q_d5u0Y26z', V = '6ed03cb69845';
 const BASE = new URL(self.registration.scope).pathname, SHELL = 'shell-' + V, FILES = ['', 'phone.html', 'phone.js', 'phone.css', 'gate.js', 'gate.css', 'icon.png', 'manifest.json'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(SHELL).then(c => Promise.all(FILES.map(f => c.add(new Request(BASE + f, {cache: 'reload'})))))); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith('shell-') && n !== SHELL).map(n => caches.delete(n)))).then(() => self.clients.claim())));
@@ -24,7 +24,23 @@ let AU, REF; const keepAuth = (t, email) => { AU = {a: t.access_token, r: t.refr
 async function access(fresh) { AU = AU || await get('auth'); if (!AU) throw new Out('Log in'); if (!fresh && Date.now() < AU.x) return AU.a;
   REF = REF || http('/auth/v1/token?grant_type=refresh_token', {refresh_token: AU.r}).then(t => keepAuth(t, AU.email)).catch(async e => { if (e instanceof Off) throw e; await leave(true); throw new Out('Log in'); }).finally(() => { REF = null; }); await REF; return AU.a; }
 async function rest(path, body) { try { return await http('/rest/v1/' + path, body, await access()); } catch (e) { if (e.status !== 401) throw e; return http('/rest/v1/' + path, body, await access(true)); } }
-async function leave(quiet) { const a = AU || await get('auth'); AU = null; TOK = {}; LAST = null; HOSTS = []; seenAt = 0; const d = await db(); await new Promise(ok => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').clear(); t.oncomplete = t.onabort = ok; }); if (a && !quiet) http('/auth/v1/logout?scope=local', {}, a.a).catch(() => {}); }
+async function leave(quiet) { const a = AU || await get('auth'); FC = null; await put('face', null); await pushOff(a).catch(() => {}); AU = null; TOK = {}; LAST = null; HOSTS = []; seenAt = 0; const d = await db(); await new Promise(ok => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').clear(); t.oncomplete = t.onabort = ok; }); if (a && !quiet) http('/auth/v1/logout?scope=local', {}, a.a).catch(() => {}); }
+
+/* ---- messages on the lock screen: the online account sends them, encrypted for this device only ---- */
+const pushSub = () => self.registration.pushManager ? self.registration.pushManager.getSubscription() : Promise.resolve(null);
+async function pushOff(a) { const s = await pushSub(); if (!s) return; if (a && Date.now() < a.x) await http('/rest/v1/rpc/push_off', {p_endpoint: s.endpoint}, a.a).catch(() => {}); await s.unsubscribe(); }
+self.addEventListener('push', e => { let m = {}; try { m = e.data.json(); } catch (x) {} e.waitUntil(self.registration.showNotification(m.title || 'ADK bot', {body: m.detail || '', tag: m.tag || undefined, icon: BASE + 'icon.png', badge: BASE + 'icon.png', data: {page: m.page || 'dash'}})); });
+self.addEventListener('notificationclick', e => { e.notification.close(); const pg = (e.notification.data || {}).page || 'dash'; e.waitUntil((async () => { const L = await self.clients.matchAll({type: 'window', includeUncontrolled: true}), c = L.find(x => new URL(x.url).pathname.startsWith(BASE)); if (c) { c.postMessage({go: pg}); return c.focus(); } return self.clients.openWindow(BASE + '?go=' + pg); })()); });
+
+/* ---- Face ID or Touch ID: after a minute away nothing is handed out until the owner's face or finger was checked. The check is done here, not on the page ---- */
+let FC, TILL = 0, kept2 = 0, CH = ''; const AWAY = 60000, face = async () => FC === undefined ? (FC = await get('face') || null) : FC;
+async function locked() { if (!await face()) return false; if (!TILL) TILL = await get('till') || 1; if (Date.now() > TILL) return true; used(); return false; }
+function used() { TILL = Date.now() + AWAY; if (TILL - kept2 > 10000) { kept2 = TILL; put('till', TILL).catch(() => {}); } }
+const u8 = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)), sha = async b => new Uint8Array(await crypto.subtle.digest('SHA-256', b)), eq = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+async function asked(b, type, ad) { const c = JSON.parse(new TextDecoder().decode(u8(b.client))), ch = CH || await get('ch'); CH = ''; await put('ch', null); return !!ch && c.type === type && c.challenge.replace(/=+$/, '') === ch && c.origin === location.origin && eq(ad.slice(0, 32), await sha(new TextEncoder().encode(location.hostname))) && (ad[32] & 5) === 5; }   // our own question, the right place, somebody was there and was recognised
+async function proven(b, pub) { const cd = u8(b.client), ad = u8(b.auth); if (!await asked(b, 'webauthn.get', ad)) return false;
+  const d = u8(b.sig), sig = new Uint8Array(64); let p = 2; for (const o of [0, 32]) { const n = d[p + 1]; let v = d.slice(p + 2, p + 2 + n); p += 2 + n; while (v.length > 32 && !v[0]) v = v.slice(1); sig.set(v, o + 32 - v.length); }
+  const k = await crypto.subtle.importKey('spki', u8(pub), {name: 'ECDSA', namedCurve: 'P-256'}, false, ['verify']), h = await sha(cd), m = new Uint8Array(ad.length + 32); m.set(ad); m.set(h, ad.length); return crypto.subtle.verify({name: 'ECDSA', hash: 'SHA-256'}, k, sig, m); }
 
 /* ---- which computer answers ---- */
 let HOSTS = [], seenAt = 0, TOK = {}, WANT; const ago = h => h.ago + (Date.now() - seenAt) / 1000, on = h => ago(h) < 16;
@@ -71,6 +87,7 @@ async function totp(secret, code) { const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
 const doc = async n => { const r = await rest('bot_data?select=rev,data&name=eq.' + encodeURIComponent(n)); return r && r[0] || null; };
 
 /* ---- what the app's own pages use ---- */
+const FREE = ['status', 'login', 'logout', 'challenge', 'unlock'];   // the only things that work while it is locked
 const own = {
   async login(b) { if (typeof DecompressionStream === 'undefined') return {error: 'This device is too old for the web app. It needs iOS or iPadOS 16.4 or newer'};
     const email = String(b.email || '').trim(), t = await http('/auth/v1/token?grant_type=password', {email, password: b.pw}); await leave(true); await keepAuth(t, email); await put('kind', b.kind); WANT = null;
@@ -81,7 +98,16 @@ const own = {
     await leave(true); await keepAuth(t, email); await put('kind', b.kind); await rest('rpc/put_doc', {p_name: 'profile', p_data: {name, devs: {}}, p_rev: 0, p_device: 'web'}); if (b.photo) await rest('rpc/put_doc', {p_name: 'file:photo.jpg', p_data: {text: b.photo}, p_rev: 0, p_device: 'web'}).catch(() => {}); return {ok: true}; },
   async about(b) { let p = String(b.phone || '').replace(/\s+/g, ' ').trim(); if (p.startsWith('00')) p = '+' + p.slice(2).trim(); const n = p.replace(/\D/g, '').length, y = (Date.now() - new Date(b.dob + 'T12:00')) / 31557600000; if (!/^\+[\d ()./-]+$/.test(p) || n < 8 || n > 15) return {error: 'Type the phone number with its country code, for example +971 50 123 4567'}; if (!(y > 0 && y < 120)) return {error: 'Check the year of the date of birth'}; if (!['male', 'female', 'none'].includes(b.gender) || !/^[A-Z]{2}$/.test(b.nationality)) return {error: 'All four are needed'};
     for (let i = 0; i < 4; i++) { const d = await doc('profile'); if (await rest('rpc/put_doc', {p_name: 'profile', p_data: {devs: {}, ...(d ? d.data : {}), phone: p, gender: b.gender, dob: b.dob, nationality: b.nationality}, p_rev: d ? d.rev : 0, p_device: 'web'})) return {ok: true}; } return {error: 'It could not be saved. Try again'}; },
-  async status() { AU = AU || await get('auth'); if (!AU) return {in: false}; let h = await host(), err; if (!h || Date.now() - seenAt > 5000) try { h = await look(); } catch (e) { if (e instanceof Out) return {in: false}; err = e.message; } if (!AU) return {in: false};
+  async challenge() { const r = crypto.getRandomValues(new Uint8Array(32)); CH = btoa(String.fromCharCode(...r)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); await put('ch', CH); const f = await face(); return {c: CH, id: f && f.id}; },
+  async unlock(b) { const f = await face(); if (!f) return {ok: true}; if (!await proven(b, f.pub).catch(() => false)) return {error: 'That was not recognised. Try again'}; TILL = 0; used(); return {ok: true}; },
+  async faceon(b) { if (!await asked(b, 'webauthn.create', u8(b.auth)).catch(() => false) || !b.id || !b.pub) return {error: 'This device could not switch it on. Try again'}; FC = {id: String(b.id), pub: String(b.pub)}; await put('face', FC); used(); return {ok: true}; },
+  async faceoff(b) { const f = await face(); if (f && !await proven(b, f.pub).catch(() => false)) return {error: 'That was not recognised, so it stays on'}; FC = null; await put('face', null); return {ok: true}; },
+  async extras() { const s = await pushSub(); return {push: !!s, end: s && s.endpoint, face: !!await face()}; },
+  async pushkey() { return await http('/functions/v1/push', {do: 'key'}, await access()); },
+  async pushon(b) { const j = b.sub || {}, k = j.keys || {}; if (!await rest('rpc/push_on', {p_endpoint: j.endpoint, p_p256dh: k.p256dh, p_auth: k.auth, p_kind: b.kind || ''})) return {error: 'This device could not be added'}; return {ok: true}; },
+  async pushoff() { AU = AU || await get('auth'); await access(); await pushOff(AU); return {ok: true}; },
+  async pushtest() { const s = await pushSub(); if (!s) return {error: 'Switch it on first'}; const r = await http('/functions/v1/push', {title: 'ADK bot · test', detail: 'Messages from your bot arrive here ✓', page: 'dash', only: s.endpoint}, await access()); return r && r.sent ? {ok: true} : {error: 'The message could not be sent. Switch it off and on again'}; },
+  async status() { AU = AU || await get('auth'); if (!AU) return {in: false}; if (await locked()) return {in: true, locked: true, email: AU.email}; let h = await host(), err; if (!h || Date.now() - seenAt > 5000) try { h = await look(); } catch (e) { if (e instanceof Out) return {in: false}; err = e.message; } if (!AU) return {in: false};
     let k = h && await token(h.dev), need; if (h && !k) try { const d = await hello(h); k = d.k; need = d.need_code; } catch (e) { h = null; } LAST = LAST || await get('last');
     let step, name; if (!h && !err && !HOSTS.length) try { const L = await own.docs(); if (!L.includes('settings')) { const p = ((await doc('profile')) || {}).data || {}; name = p.name; step = ['phone', 'gender', 'dob', 'nationality'].every(k => p[k]) ? 'ready' : 'about'; } } catch (e) {}   // made here, and no computer yet
     return {in: true, step, name, email: AU.email, net: !err, need, host: h && {dev: h.dev, name: h.name, ...h.info}, hosts: HOSTS.map(x => ({dev: x.dev, name: x.name, on: on(x), ago: Math.round(ago(x)), run: !!(x.info || {}).run})), last: LAST && LAST.t}; },
@@ -93,9 +119,9 @@ const own = {
   async watch(b) { for (let i = 0; i < 4; i++) { const d = await doc('watch'); if (!d) throw new Error('Your watchlist is not online yet'); const L = d.data[b.list]; if (!L || !L[b.symbol]) throw new Error('That symbol is no longer on the list'); if (b.remove) delete L[b.symbol]; else L[b.symbol].trading = !!b.on; if (await rest('rpc/put_doc', {p_name: 'watch', p_data: d.data, p_rev: d.rev, p_device: 'web'})) return {ok: true}; } throw new Error('It changed on another device at the same moment. Try again'); }
 };
 self.addEventListener('fetch', e => { const u = new URL(e.request.url); if (u.origin !== location.origin) return; const p = u.pathname, m = e.request.method;
-  if (p.startsWith('/api/')) return e.respondWith((async () => { try { if (m === 'GET') return back(await once(p + u.search)); const t = await e.request.text(); return back(await api(p, t ? JSON.parse(t) : {})); } catch (x) { return Response.error(); } })());
-  if (p.startsWith(BASE + '_/')) return e.respondWith((async () => { try { const f = own[p.slice(BASE.length + 2)]; return say(await f(m === 'POST' ? await e.request.json() : {}, u.searchParams)); } catch (x) { return say({error: x instanceof Off ? 'There is no internet right now' : x instanceof Out ? 'Please log in' : x.message, off: x instanceof Off, out: x instanceof Out}); } })());
-  if (p === BASE + 'ui') return e.respondWith(page('index.html').catch(() => Response.redirect(BASE + '?off')));
+  if (p.startsWith('/api/')) return e.respondWith((async () => { try { if (await locked()) return say({error: 'Locked'}, 423); if (m === 'GET') return back(await once(p + u.search)); const t = await e.request.text(); return back(await api(p, t ? JSON.parse(t) : {})); } catch (x) { return Response.error(); } })());
+  if (p.startsWith(BASE + '_/')) return e.respondWith((async () => { try { const nm = p.slice(BASE.length + 2), f = own[nm]; if (!FREE.includes(nm) && await locked()) return say({locked: true}, 423); return say(await f(m === 'POST' ? await e.request.json() : {}, u.searchParams)); } catch (x) { return say({error: x instanceof Off ? 'There is no internet right now' : x instanceof Out ? 'Please log in' : x.message, off: x instanceof Off, out: x instanceof Out}); } })());
+  if (p === BASE + 'ui') return e.respondWith((async () => { if (await locked()) return Response.redirect(BASE + '?locked'); return page('index.html').catch(() => Response.redirect(BASE + '?off')); })());
   if (/^\/[\w-]+\.(js|css|ico)$/.test(p)) return e.respondWith(page(p.slice(1)).catch(() => Response.error()));
   if (p.startsWith(BASE) && m === 'GET') { const f = p.slice(BASE.length); if (FILES.includes(f)) e.respondWith(caches.open(SHELL).then(c => c.match(BASE + f)).then(r => r || fetch(e.request))); }
 });
