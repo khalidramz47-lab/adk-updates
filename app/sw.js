@@ -1,8 +1,8 @@
 /* ADK web app: carries every question of the page to the owner's own computer through the online account, and brings the answer back.
    Nothing secret is written here. The key below is the public one: it only opens the log in, and everybody can reach only their own computer. */
 'use strict';
-const CLOUD = 'https://ngafjbggpstonqchbsol.supabase.co', KEY = 'sb_publishable_v8KFATpz7vD3DgqR6NDv_Q_d5u0Y26z', V = '105c699c3510';
-const BASE = new URL(self.registration.scope).pathname, SHELL = 'shell-' + V, FILES = ['', 'phone.html', 'phone.js', 'phone.css', 'gate.js', 'gate.css', 'icon.png', 'manifest.json'];
+const CLOUD = 'https://ngafjbggpstonqchbsol.supabase.co', KEY = 'sb_publishable_v8KFATpz7vD3DgqR6NDv_Q_d5u0Y26z', V = '7a39a3688cf1';
+const BASE = new URL(self.registration.scope).pathname, SHELL = 'shell-' + V, FILES = ['', 'admin.html', 'admin.js', 'phone.html', 'phone.js', 'phone.css', 'gate.js', 'gate.css', 'icon.png', 'manifest.json'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(SHELL).then(c => Promise.all(FILES.map(f => c.add(new Request(BASE + f, {cache: 'reload'})))))); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith('shell-') && n !== SHELL).map(n => caches.delete(n)))).then(() => self.clients.claim())));
 
@@ -65,8 +65,12 @@ async function hello(h, code, kind) { const a = await ask(h.dev, {hello: 1, code
 /* ---- the bot's own pages ask here instead of on the computer ---- */
 let LAST = null; const FLY = new Map();
 const PC = /^\/api\/(auth\/(?!logout$)|account\/(connect|login)|mail\/|strategy\/upload|quit|update|open$|cloud\/connect|place)/;   // never leaves this device; the computer refuses it too
+const ROOMED = /^\/api\/(account\/(connect|login|use|save)|strategy\/upload)/;   // a bot on the ADK server has nobody sitting there, so these are allowed; a password is locked here first
+async function lockFor(pub, text) { const b64 = b => btoa(String.fromCharCode(...new Uint8Array(b))), k = await crypto.subtle.importKey('spki', u8(pub), {name: 'RSA-OAEP', hash: 'SHA-256'}, false, ['encrypt']), raw = crypto.getRandomValues(new Uint8Array(32)), i = crypto.getRandomValues(new Uint8Array(12)), a = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt']);
+  return btoa(JSON.stringify({k: b64(await crypto.subtle.encrypt({name: 'RSA-OAEP'}, k, raw)), i: b64(i), d: b64(await crypto.subtle.encrypt({name: 'AES-GCM', iv: i}, a, new TextEncoder().encode(text)))})); }
 async function api(path, body) {
-  if (body !== undefined && (PC.test(path) || path.startsWith('/api/account') && body.password)) return {s: 200, t: 'application/json', d: new TextEncoder().encode('{"error":"This can only be done on the computer itself"}')};
+  const H = body !== undefined && ROOMED.test(path) ? await host() : null, inRoom = H && (H.info || {}).room; if (inRoom && typeof body.password === 'string') { if (body.password) body = {...body, password: {box: await lockFor(H.info.pub, body.password)}}; else delete body.password; }
+  if (body !== undefined && !inRoom && (PC.test(path) || path.startsWith('/api/account') && body.password)) return {s: 200, t: 'application/json', d: new TextEncoder().encode('{"error":"This can only be done on the computer itself"}')};
   try { const h = await host() || (Date.now() - seenAt > 4000 ? await look() : null); if (!h) throw new Off('The computer is not answering'); const k = await token(h.dev); if (!k) return {s: 401, t: 'application/json', d: new TextEncoder().encode('{"error":"Please log in","need_login":true}')};
     const a = await ask(h.dev, {p: path, k, ...(body === undefined ? {} : {b: body})}, body === undefined ? 25000 : 35000), d = await open(a); if (a.s === 401) await leave();   // logged out on the computer: also here
     if (path === '/api/state' && a.s === 200) { LAST = {t: Date.now(), d}; if (!(LAST.t - (api.kept || 0) < 15000)) { api.kept = LAST.t; put('last', LAST); } } return {s: a.s, t: a.t, n: a.n, d};
@@ -110,7 +114,14 @@ const own = {
   async status() { AU = AU || await get('auth'); if (!AU) return {in: false}; if (await locked()) return {in: true, locked: true, email: AU.email}; let h = await host(), err; if (!h || Date.now() - seenAt > 5000) try { h = await look(); } catch (e) { if (e instanceof Out) return {in: false}; err = e.message; } if (!AU) return {in: false};
     let k = h && await token(h.dev), need; if (h && !k) try { const d = await hello(h); k = d.k; need = d.need_code; } catch (e) { h = null; } LAST = LAST || await get('last');
     let step, name; if (!h && !err && !HOSTS.length) try { const L = await own.docs(); if (!L.includes('settings')) { const p = ((await doc('profile')) || {}).data || {}; name = p.name; step = ['phone', 'gender', 'dob', 'nationality'].every(k => p[k]) ? 'ready' : 'about'; } } catch (e) {}   // made here, and no computer yet
-    return {in: true, step, name, email: AU.email, net: !err, need, host: h && {dev: h.dev, name: h.name, ...h.info}, hosts: HOSTS.map(x => ({dev: x.dev, name: x.name, on: on(x), ago: Math.round(ago(x)), run: !!(x.info || {}).run})), last: LAST && LAST.t}; },
+    return {in: true, step, name, email: AU.email, net: !err, need, host: h && {dev: h.dev, name: h.name, ...h.info}, hosts: HOSTS.map(x => ({dev: x.dev, name: x.name, on: on(x), ago: Math.round(ago(x)), run: !!(x.info || {}).run, room: !!(x.info || {}).room})), last: LAST && LAST.t}; },
+  /* the ADK server: a bot without a computer of your own */
+  async room() { const r = await rest('rpc/room_me', {p_seen: 9e15}); return {...r, notices: undefined, email: (AU || {}).email}; },
+  async roomjoin() { await rest('rpc/room_join', {}); return own.room(); },
+  async roomstart(b) { const s = await rest('rpc/room_seat', {}); if (!s) return {error: 'Please log in'}; if (!s.pub) return {wait: s.wait}; const email = AU.email; let t; try { t = await http('/auth/v1/token?grant_type=password', {email, password: b.pw}); } catch (e) { if (e instanceof Off) throw e; return {error: e.message}; }
+    return await rest('rpc/room_box', {p_box: await lockFor(s.pub, JSON.stringify({user: t.user.id, email, refresh: t.refresh_token}))}) ? {ok: true} : {error: 'The server did not take it. Try again'}; },
+  async roomdo(b) { return {ok: await rest('rpc/room_want', {p_do: b.do})}; },
+  async admin(b) { if (!/^(adm_[a-z]+|shelf_add)$/.test(b.f)) return {error: 'Unknown action'}; return {r: await rest('rpc/' + b.f, b.a || {})}; },
   async last() { LAST = LAST || await get('last'); return LAST ? {t: LAST.t, d: JSON.parse(new TextDecoder().decode(LAST.d))} : {}; },
   async device(b) { WANT = b.dev; await put('dev', b.dev); return {ok: true}; },
   async logout() { try { const h = await host(); if (h && await token(h.dev)) await Promise.race([api('/api/auth/logout', {}), new Promise(r => setTimeout(r, 4000))]); } catch (e) {} await leave(); return {ok: true}; },
