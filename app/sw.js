@@ -1,7 +1,7 @@
 /* ADK web app: carries every question of the page to the owner's own computer through the online account, and brings the answer back.
    Nothing secret is written here. The key below is the public one: it only opens the log in, and everybody can reach only their own computer. */
 'use strict';
-const CLOUD = 'https://ngafjbggpstonqchbsol.supabase.co', KEY = 'sb_publishable_v8KFATpz7vD3DgqR6NDv_Q_d5u0Y26z', V = '311cb0446815';
+const CLOUD = 'https://ngafjbggpstonqchbsol.supabase.co', KEY = 'sb_publishable_v8KFATpz7vD3DgqR6NDv_Q_d5u0Y26z', V = 'ceba3f37892f';
 const BASE = new URL(self.registration.scope).pathname, SHELL = 'shell-' + V, FILES = ['', 'admin.html', 'admin.js', 'phone.html', 'phone.js', 'phone.css', 'gate.js', 'gate.css', 'icon.png', 'manifest.json'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(SHELL).then(c => Promise.all(FILES.map(f => c.add(new Request(BASE + f, {cache: 'reload'})))))); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith('shell-') && n !== SHELL).map(n => caches.delete(n)))).then(() => self.clients.claim())));
@@ -74,7 +74,7 @@ async function api(path, body) {
   try { const h = await host() || (Date.now() - seenAt > 4000 ? await look() : null); if (!h) throw new Off('The computer is not answering'); const k = await token(h.dev); if (!k) return {s: 401, t: 'application/json', d: new TextEncoder().encode('{"error":"Please log in","need_login":true}')};
     const a = await ask(h.dev, {p: path, k, ...(body === undefined ? {} : {b: body})}, body === undefined ? 25000 : 35000), d = await open(a); if (a.s === 401) await leave();   // logged out on the computer: also here
     if (path === '/api/state' && a.s === 200) { LAST = {t: Date.now(), d}; if (!(LAST.t - (api.kept || 0) < 15000)) { api.kept = LAST.t; put('last', LAST); } } return {s: a.s, t: a.t, n: a.n, d};
-  } catch (e) { if (e instanceof Out) return {s: 401, t: 'application/json', d: new TextEncoder().encode('{"error":"Please log in","need_login":true}')}; if (body !== undefined) return {s: 200, t: 'application/json', d: new TextEncoder().encode(JSON.stringify({error: e instanceof Off ? 'No answer from your computer. Check what happened before you press it again' : e.message}))}; throw e; }
+  } catch (e) { if (e instanceof Out) return {s: 401, t: 'application/json', d: new TextEncoder().encode('{"error":"Please log in","need_login":true}')}; if (body !== undefined) return {s: 200, t: 'application/json', d: new TextEncoder().encode(JSON.stringify({error: e instanceof Off ? 'No answer from your bot. Check what happened before you press it again' : e.message}))}; throw e; }
 }
 const back = x => new Response(x.d, {status: x.s, headers: {'Content-Type': x.t, 'Cache-Control': 'no-store', ...(x.n ? {'Content-Disposition': x.n} : {})}});
 function once(path) { let p = FLY.get(path); if (!p) { p = api(path).finally(() => FLY.delete(path)); FLY.set(path, p); } return p; }   // the same question twice at once is asked once
@@ -99,7 +99,7 @@ const own = {
       const p = ((await doc('profile')) || {}).data || {}; if (p.totp_on && !(b.code && await totp(p.totp, b.code))) { await leave(true); return {need_code: true, ...(b.code ? {error: 'That code is not right · use the newest code'} : {})}; } return {ok: true, off: true}; } catch (e) { await leave(true); throw e; } },
   async signup(b) { if (typeof DecompressionStream === 'undefined') return {error: 'This device is too old for the web app. It needs iOS or iPadOS 16.4 or newer'}; const email = String(b.email || '').trim(), name = String(b.name || '').trim().slice(0, 40);
     const t = await http('/auth/v1/signup', {email, password: b.pw, data: {name, web: true, invite: String(b.invite || '')}}); if (!t || !t.access_token) return {error: t && ((t.user || t).identities || []).length ? 'Almost done. Open the email you got and press the link in it, then log in' : WORDS.user_already_exists};
-    await leave(true); await keepAuth(t, email); await put('kind', b.kind); await rest('rpc/put_doc', {p_name: 'profile', p_data: {name, devs: {}}, p_rev: 0, p_device: 'web'}); if (b.photo) await rest('rpc/put_doc', {p_name: 'file:photo.jpg', p_data: {text: b.photo}, p_rev: 0, p_device: 'web'}).catch(() => {}); return {ok: true}; },
+    await leave(true); await keepAuth(t, email); await put('kind', b.kind); await rest('rpc/put_doc', {p_name: 'profile', p_data: {name, devs: {}}, p_rev: 0, p_device: 'web'}); await own.roomready(b).catch(() => {}); if (b.photo) await rest('rpc/put_doc', {p_name: 'file:photo.jpg', p_data: {text: b.photo}, p_rev: 0, p_device: 'web'}).catch(() => {}); return {ok: true}; },
   async about(b) { let p = String(b.phone || '').replace(/\s+/g, ' ').trim(); if (p.startsWith('00')) p = '+' + p.slice(2).trim(); const n = p.replace(/\D/g, '').length, y = (Date.now() - new Date(b.dob + 'T12:00')) / 31557600000; if (!/^\+[\d ()./-]+$/.test(p) || n < 8 || n > 15) return {error: 'Type the phone number with its country code, for example +971 50 123 4567'}; if (!(y > 0 && y < 120)) return {error: 'Check the year of the date of birth'}; if (!['male', 'female', 'none'].includes(b.gender) || !/^[A-Z]{2}$/.test(b.nationality)) return {error: 'All four are needed'};
     for (let i = 0; i < 4; i++) { const d = await doc('profile'); if (await rest('rpc/put_doc', {p_name: 'profile', p_data: {devs: {}, ...(d ? d.data : {}), phone: p, gender: b.gender, dob: b.dob, nationality: b.nationality}, p_rev: d ? d.rev : 0, p_device: 'web'})) return {ok: true}; } return {error: 'It could not be saved. Try again'}; },
   async challenge() { const r = crypto.getRandomValues(new Uint8Array(32)); CH = btoa(String.fromCharCode(...r)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); await put('ch', CH); const f = await face(); return {c: CH, id: f && f.id}; },
@@ -118,8 +118,11 @@ const own = {
   /* the ADK server: a bot without a computer of your own */
   async room() { const r = await rest('rpc/room_me', {p_seen: 9e15}); return {...r, notices: undefined, email: (AU || {}).email}; },
   async roomjoin() { await rest('rpc/room_join', {}); return own.room(); },
-  async roomstart(b) { const s = await rest('rpc/room_seat', {}); if (!s) return {error: 'Please log in'}; if (!s.pub) return {wait: s.wait}; const email = AU.email; let t; try { t = await http('/auth/v1/token?grant_type=password', {email, password: b.pw}); } catch (e) { if (e instanceof Off) throw e; return {error: e.message}; }
-    return await rest('rpc/room_box', {p_box: await lockFor(s.pub, JSON.stringify({user: t.user.id, email, refresh: t.refresh_token}))}) ? {ok: true} : {error: 'The server did not take it. Try again'}; },
+  /* a login of its own for the bot, made while the password is still there. It waits on this device until the place is ready, so nobody types it twice */
+  async roomready(b) { const email = AU.email, t = await http('/auth/v1/token?grant_type=password', {email, password: b.pw}); await put('forbot', {user: t.user.id, email, refresh: t.refresh_token}); return {ok: true}; },
+  async roomstart(b) { const s = await rest('rpc/room_seat', {}); if (!s) return {error: 'Please log in'}; if (!s.pub) return {wait: s.wait}; let f = b.pw ? null : await get('forbot'); if (!b.pw && !(f && f.refresh)) return {pw: true};
+    if (b.pw) try { await own.roomready(b); f = await get('forbot'); } catch (e) { if (e instanceof Off) throw e; return {error: e.message}; }
+    const ok = await rest('rpc/room_box', {p_box: await lockFor(s.pub, JSON.stringify(f))}); await put('forbot', null); return ok ? {ok: true} : {error: 'The server did not take it. Try again'}; },
   async roomdo(b) { return {ok: await rest('rpc/room_want', {p_do: b.do})}; },
   async admin(b) { if (!/^(adm_[a-z]+|shelf_add)$/.test(b.f)) return {error: 'Unknown action'}; return {r: await rest('rpc/' + b.f, b.a || {})}; },
   async last() { LAST = LAST || await get('last'); return LAST ? {t: LAST.t, d: JSON.parse(new TextDecoder().decode(LAST.d))} : {}; },
