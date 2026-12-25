@@ -1,7 +1,7 @@
 /* ADK web app: carries every question of the page to the owner's own computer through the online account, and brings the answer back.
    Nothing secret is written here. The key below is the public one: it only opens the log in, and everybody can reach only their own computer. */
 'use strict';
-const CLOUD = 'https://ngafjbggpstonqchbsol.supabase.co', KEY = 'sb_publishable_v8KFATpz7vD3DgqR6NDv_Q_d5u0Y26z', V = '85670990318e';
+const CLOUD = 'https://ngafjbggpstonqchbsol.supabase.co', KEY = 'sb_publishable_v8KFATpz7vD3DgqR6NDv_Q_d5u0Y26z', V = 'ba1a3189f9a3';
 const BASE = new URL(self.registration.scope).pathname, SHELL = 'shell-' + V, FILES = ['', 'admin.html', 'admin.js', 'phone.html', 'phone.js', 'phone.css', 'gate.js', 'gate.css', 'icon.png', 'manifest.json'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(SHELL).then(c => Promise.all(FILES.map(f => c.add(new Request(BASE + f, {cache: 'reload'})))))); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith('shell-') && n !== SHELL).map(n => caches.delete(n)))).then(() => self.clients.claim())));
@@ -29,7 +29,7 @@ async function leave(quiet) { const a = AU || await get('auth'); FC = null; awai
 /* ---- messages on the lock screen: the online account sends them, encrypted for this device only ---- */
 const pushSub = () => self.registration.pushManager ? self.registration.pushManager.getSubscription() : Promise.resolve(null);
 async function pushOff(a) { const s = await pushSub(); if (!s) return; if (a && Date.now() < a.x) await http('/rest/v1/rpc/push_off', {p_endpoint: s.endpoint}, a.a).catch(() => {}); await s.unsubscribe(); }
-self.addEventListener('push', e => { let m = {}; try { m = e.data.json(); } catch (x) {} e.waitUntil(self.registration.showNotification(m.title || 'ADK bot', {body: m.detail || '', tag: m.tag || undefined, renotify: !!m.tag, icon: BASE + 'icon.png', badge: BASE + 'icon.png', data: {page: m.page || 'dash'}})); });
+self.addEventListener('push', e => { let m = {}; try { m = e.data.json(); } catch (x) {} e.waitUntil(self.registration.showNotification(m.title || 'ADK bot', {body: m.detail || '', tag: m.tag || undefined, renotify: !!m.tag, silent: m.tag === 'adk-new' && (new Date().getHours() >= 23 || new Date().getHours() < 7) || undefined, icon: BASE + 'icon.png', badge: BASE + 'icon.png', data: {page: m.page || 'dash'}})); });
 self.addEventListener('notificationclick', e => { e.notification.close(); const pg = (e.notification.data || {}).page || 'dash'; e.waitUntil((async () => { const L = await self.clients.matchAll({type: 'window', includeUncontrolled: true}), c = L.find(x => new URL(x.url).pathname.startsWith(BASE)); if (c) { c.postMessage({go: pg}); return c.focus(); } return self.clients.openWindow(BASE + '?go=' + pg); })()); });
 
 /* ---- Face ID or Touch ID: after a minute away nothing is handed out until the owner's face or finger was checked. The check is done here, not on the page ---- */
