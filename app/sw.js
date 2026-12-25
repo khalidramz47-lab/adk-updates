@@ -1,7 +1,7 @@
 /* ADK web app: carries every question of the page to the owner's own computer through the online account, and brings the answer back.
    Nothing secret is written here. The key below is the public one: it only opens the log in, and everybody can reach only their own computer. */
 'use strict';
-const CLOUD = 'https://ngafjbggpstonqchbsol.supabase.co', KEY = 'sb_publishable_v8KFATpz7vD3DgqR6NDv_Q_d5u0Y26z', V = 'ba1a3189f9a3';
+const CLOUD = 'https://ngafjbggpstonqchbsol.supabase.co', KEY = 'sb_publishable_v8KFATpz7vD3DgqR6NDv_Q_d5u0Y26z', V = '0463d68d02e8';
 const BASE = new URL(self.registration.scope).pathname, SHELL = 'shell-' + V, FILES = ['', 'admin.html', 'admin.js', 'phone.html', 'phone.js', 'phone.css', 'gate.js', 'gate.css', 'icon.png', 'manifest.json'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(SHELL).then(c => Promise.all(FILES.map(f => c.add(new Request(BASE + f, {cache: 'reload'})))))); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith('shell-') && n !== SHELL).map(n => caches.delete(n)))).then(() => self.clients.claim())));
@@ -65,7 +65,7 @@ async function hello(h, code, kind) { const a = await ask(h.dev, {hello: 1, code
 /* ---- the bot's own pages ask here instead of on the computer ---- */
 let LAST = null; const FLY = new Map();
 const PC = /^\/api\/(auth\/(?!logout$)|account\/(connect|login)|mail\/|strategy\/upload|quit|update|open$|cloud\/connect|place)/;   // never leaves this device; the computer refuses it too
-const ROOMED = /^\/api\/(account\/(connect|login|use|save)|strategy\/upload)/;   // a bot on the ADK server has nobody sitting there, so these are allowed; a password is locked here first
+const ROOMED = /^\/api\/(account\/(connect|login|use|save)|strategy\/upload|backup\/key)/;   // a bot on the ADK server has nobody sitting there, so these are allowed; a password is locked here first
 async function lockFor(pub, text) { const b64 = b => btoa(String.fromCharCode(...new Uint8Array(b))), k = await crypto.subtle.importKey('spki', u8(pub), {name: 'RSA-OAEP', hash: 'SHA-256'}, false, ['encrypt']), raw = crypto.getRandomValues(new Uint8Array(32)), i = crypto.getRandomValues(new Uint8Array(12)), a = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt']);
   return btoa(JSON.stringify({k: b64(await crypto.subtle.encrypt({name: 'RSA-OAEP'}, k, raw)), i: b64(i), d: b64(await crypto.subtle.encrypt({name: 'AES-GCM', iv: i}, a, new TextEncoder().encode(text)))})); }
 async function api(path, body) {
