@@ -1,7 +1,7 @@
 /* ADK web app: carries every question of the page to the owner's own computer through the online account, and brings the answer back.
    Nothing secret is written here. The key below is the public one: it only opens the log in, and everybody can reach only their own computer. */
 'use strict';
-const CLOUD = 'https://ngafjbggpstonqchbsol.supabase.co', KEY = 'sb_publishable_v8KFATpz7vD3DgqR6NDv_Q_d5u0Y26z', V = '27edb4268145';
+const CLOUD = 'https://ngafjbggpstonqchbsol.supabase.co', KEY = 'sb_publishable_v8KFATpz7vD3DgqR6NDv_Q_d5u0Y26z', V = '05fa9b01d224';
 const BASE = new URL(self.registration.scope).pathname, SHELL = 'shell-' + V, FILES = ['', 'admin.html', 'admin.js', 'admin2.js', 'phone.html', 'phone.js', 'phone.css', 'gate.js', 'gate.css', 'icon.png', 'manifest.json'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(SHELL).then(c => Promise.all(FILES.map(f => c.add(new Request(BASE + f, {cache: 'reload'})))))); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith('shell-') && n !== SHELL).map(n => caches.delete(n)))).then(() => self.clients.claim())));
@@ -65,7 +65,7 @@ async function hello(h, code, kind) { const a = await ask(h.dev, {hello: 1, code
 /* ---- the bot's own pages ask here instead of on the computer ---- */
 let LAST = null; const FLY = new Map();
 const PC = /^\/api\/(auth\/(?!logout$)|account\/(connect|login)|mail\/|strategy\/upload|quit|update|open$|cloud\/connect|place)/;   // never leaves this device; the computer refuses it too
-const ROOMED = /^\/api\/(account\/(connect|login|use|save)|strategy\/upload|backup\/key)/;   // a bot on the ADK server has nobody sitting there, so these are allowed; a password is locked here first
+const ROOMED = /^\/api\/(account\/(connect|login|use|save|two)|strategy\/upload|backup\/key)/;   // a bot on the ADK server has nobody sitting there, so these are allowed; a password is locked here first
 async function lockFor(pub, text) { const b64 = b => btoa(String.fromCharCode(...new Uint8Array(b))), k = await crypto.subtle.importKey('spki', u8(pub), {name: 'RSA-OAEP', hash: 'SHA-256'}, false, ['encrypt']), raw = crypto.getRandomValues(new Uint8Array(32)), i = crypto.getRandomValues(new Uint8Array(12)), a = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt']);
   return btoa(JSON.stringify({k: b64(await crypto.subtle.encrypt({name: 'RSA-OAEP'}, k, raw)), i: b64(i), d: b64(await crypto.subtle.encrypt({name: 'AES-GCM', iv: i}, a, new TextEncoder().encode(text)))})); }
 async function api(path, body) {
@@ -107,7 +107,7 @@ async function page(name) {
 async function turn(v) { CUR = v; await put('pages', v); caches.keys().then(k => k.filter(n => n.startsWith('bot-') && n !== 'bot-' + v).forEach(n => caches.delete(n))); }
 
 /* ---- what was on the screen last time, shown at once while the new numbers are on their way. Gone after a log out, and closed while Face ID is asked ---- */
-const OLD = 'old-numbers', KEEP = /^\/api\/(state|heatmap|watchlist|calendar_mini|dxy|trades|real|journal|fund|strategies|accounts|holidays|me|health|settings|candles|volatility|correl|hours|backtests)(\?|$)/, SWITCH = /^\/api\/(account\/(use|connect|login|remove)|settings|cloud|auth)/;
+const OLD = 'old-numbers', KEEP = /^\/api\/(?:two\/)?(state|heatmap|watchlist|calendar_mini|dxy|trades|real|journal|fund|strategies|accounts|holidays|me|health|settings|candles|volatility|correl|hours|backtests)(\?|$)/, SWITCH = /^\/api\/(account\/(use|connect|login|remove|two|two_off)|settings|cloud|auth)/;
 let kept3 = new Map();
 async function keepOld(path, x) { if (!KEEP.test(path) || x.s !== 200 || x.d.length > 700000 || x.d.length < 90 || Date.now() - (kept3.get(path) || 0) < 15000) return; kept3.set(path, Date.now()); if (kept3.size > 300) kept3 = new Map(); const c = await caches.open(OLD); await c.put(BASE + 'old' + path, new Response(x.d, {headers: {'Content-Type': x.t, 'X-At': '' + Date.now()}})); const k = await c.keys(); if (k.length > 60) k.slice(0, k.length - 60).forEach(q => c.delete(q)); if (!await get('auth')) await forget(); }   // logged out meanwhile: nothing stays
 async function old(path) { if (!await get('auth') || !KEEP.test(path)) return null; const r = await (await caches.open(OLD)).match(BASE + 'old' + path); return r && Date.now() - r.headers.get('X-At') < 7 * 864e5 ? r : null; }
@@ -115,8 +115,8 @@ const forget = () => { kept3 = new Map(); return caches.delete(OLD); };
 
 /* ---- while somebody looks, the next numbers are ordered before they are asked for ---- */
 let NEXT = null, gen = 0;
-async function state() { const n = NEXT; NEXT = null; const p = n && n.g === gen && Date.now() - n.t < 6000 ? n.p : once('/api/state'); let x; try { x = await p; } catch (e) { if (!n) throw e; x = await once('/api/state'); }
-  const g = gen; setTimeout(() => { if (!NEXT && g === gen) { const q = api('/api/state'); q.catch(() => {}); NEXT = {t: Date.now(), g, p: q}; } }, 900); return x; }
+async function state(path) { const n = NEXT; NEXT = null; const p = n && n.path === path && n.g === gen && Date.now() - n.t < 6000 ? n.p : once(path); let x; try { x = await p; } catch (e) { if (!n) throw e; x = await once(path); }
+  const g = gen; setTimeout(() => { if (!NEXT && g === gen) { const q = api(path); q.catch(() => {}); NEXT = {path, t: Date.now(), g, p: q}; } }, 900); return x; }
 
 /* ---- two-step code when the computer is off (the same check as in the bot) ---- */
 async function totp(secret, code) { const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'; let bits = ''; for (const c of secret.toUpperCase().replace(/=+$/, '')) bits += A.indexOf(c).toString(2).padStart(5, '0'); const key = await crypto.subtle.importKey('raw', Uint8Array.from(bits.match(/.{8}/g).map(b => parseInt(b, 2))), {name: 'HMAC', hash: 'SHA-1'}, false, ['sign']), n = Math.floor(Date.now() / 30000);
@@ -166,7 +166,7 @@ const own = {
   async watch(b) { for (let i = 0; i < 4; i++) { const d = await doc('watch'); if (!d) throw new Error('Your watchlist is not online yet'); const L = d.data[b.list]; if (!L || !L[b.symbol]) throw new Error('That symbol is no longer on the list'); if (b.remove) delete L[b.symbol]; else L[b.symbol].trading = !!b.on; if (await rest('rpc/put_doc', {p_name: 'watch', p_data: d.data, p_rev: d.rev, p_device: 'web'})) return {ok: true}; } throw new Error('It changed on another device at the same moment. Try again'); }
 };
 self.addEventListener('fetch', e => { const u = new URL(e.request.url); if (u.origin !== location.origin) return; const p = u.pathname, m = e.request.method;
-  if (p.startsWith('/api/')) return e.respondWith((async () => { try { if (await locked()) return say({error: 'Locked'}, 423); if (m === 'GET') { if (e.request.headers.get('X-Old')) return await old(p + u.search) || new Response(null, {status: 204}); return back(p === '/api/state' ? await state() : await once(p + u.search)); } const t = await e.request.text(); return back(await api(p, t ? JSON.parse(t) : {})); } catch (x) { return Response.error(); } })());
+  if (p.startsWith('/api/')) return e.respondWith((async () => { try { if (await locked()) return say({error: 'Locked'}, 423); if (m === 'GET') { if (e.request.headers.get('X-Old')) return await old(p + u.search) || new Response(null, {status: 204}); return back(p === '/api/state' || p === '/api/two/state' ? await state(p) : await once(p + u.search)); } const t = await e.request.text(); return back(await api(p, t ? JSON.parse(t) : {})); } catch (x) { return Response.error(); } })());
   if (p.startsWith(BASE + '_/')) return e.respondWith((async () => { try { const nm = p.slice(BASE.length + 2), f = own[nm]; if (!FREE.includes(nm) && await locked()) return say({locked: true}, 423); return say(await f(m === 'POST' ? await e.request.json() : {}, u.searchParams)); } catch (x) { return say({error: x instanceof Off ? 'There is no internet right now' : x instanceof Out ? 'Please log in' : x.message, off: x instanceof Off, out: x instanceof Out}); } })());
   if (p === BASE + 'ui') return e.respondWith((async () => { if (await locked()) return Response.redirect(BASE + '?locked'); return page('index.html').catch(() => Response.redirect(BASE + '?off')); })());
   if (/^\/[\w-]+\.(js|css|ico)$/.test(p)) return e.respondWith(page(p.slice(1)).catch(() => Response.error()));
