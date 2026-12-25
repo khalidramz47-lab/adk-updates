@@ -1,7 +1,7 @@
 /* ADK web app: carries every question of the page to the owner's own computer through the online account, and brings the answer back.
    Nothing secret is written here. The key below is the public one: it only opens the log in, and everybody can reach only their own computer. */
 'use strict';
-const CLOUD = 'https://ngafjbggpstonqchbsol.supabase.co', KEY = 'sb_publishable_v8KFATpz7vD3DgqR6NDv_Q_d5u0Y26z', V = '03086342d70d';
+const CLOUD = 'https://ngafjbggpstonqchbsol.supabase.co', KEY = 'sb_publishable_v8KFATpz7vD3DgqR6NDv_Q_d5u0Y26z', V = '27edb4268145';
 const BASE = new URL(self.registration.scope).pathname, SHELL = 'shell-' + V, FILES = ['', 'admin.html', 'admin.js', 'admin2.js', 'phone.html', 'phone.js', 'phone.css', 'gate.js', 'gate.css', 'icon.png', 'manifest.json'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(SHELL).then(c => Promise.all(FILES.map(f => c.add(new Request(BASE + f, {cache: 'reload'})))))); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith('shell-') && n !== SHELL).map(n => caches.delete(n)))).then(() => self.clients.claim())));
@@ -24,7 +24,7 @@ let AU, REF; const keepAuth = (t, email) => { AU = {a: t.access_token, r: t.refr
 async function access(fresh) { AU = AU || await get('auth'); if (!AU) throw new Out('Log in'); if (!fresh && Date.now() < AU.x) return AU.a;
   REF = REF || http('/auth/v1/token?grant_type=refresh_token', {refresh_token: AU.r}).then(t => keepAuth(t, AU.email)).catch(async e => { if (e instanceof Off) throw e; await leave(true); throw new Out('Log in'); }).finally(() => { REF = null; }); await REF; return AU.a; }
 async function rest(path, body) { try { return await http('/rest/v1/' + path, body, await access()); } catch (e) { if (e.status !== 401) throw e; return http('/rest/v1/' + path, body, await access(true)); } }
-async function leave(quiet) { const a = AU || await get('auth'); FC = null; await put('face', null); await pushOff(a).catch(() => {}); AU = null; TOK = {}; LAST = null; HOSTS = []; seenAt = 0; const d = await db(); await new Promise(ok => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').clear(); t.oncomplete = t.onabort = ok; }); if (a && !quiet) http('/auth/v1/logout?scope=local', {}, a.a).catch(() => {}); }
+async function leave(quiet) { NEXT = null; gen++; CUR = null; await forget(); const a = AU || await get('auth'); FC = null; await put('face', null); await pushOff(a).catch(() => {}); AU = null; TOK = {}; LAST = null; HOSTS = []; seenAt = 0; const d = await db(); await new Promise(ok => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').clear(); t.oncomplete = t.onabort = ok; }); await forget(); if (a && !quiet) http('/auth/v1/logout?scope=local', {}, a.a).catch(() => {}); }
 
 /* ---- messages on the lock screen: the online account sends them, encrypted for this device only ---- */
 const pushSub = () => self.registration.pushManager ? self.registration.pushManager.getSubscription() : Promise.resolve(null);
@@ -45,17 +45,17 @@ async function proven(b, pub) { const cd = u8(b.client), ad = u8(b.auth); if (!a
 /* ---- which computer answers ---- */
 let HOSTS = [], seenAt = 0, TOK = {}, WANT; const ago = h => h.ago + (Date.now() - seenAt) / 1000, on = h => ago(h) < 16;
 async function host() { if (WANT === undefined) WANT = await get('dev') || null; const L = HOSTS.filter(on); return L.find(h => h.dev === WANT) || L.sort((a, b) => (b.info || {}).run - (a.info || {}).run || (a.info || {}).mac - (b.info || {}).mac)[0] || null; }
-const heard = d => { if (d && d.hosts) { HOSTS = d.hosts; seenAt = Date.now(); } return d; };
+const heard = d => { if (d && d.hosts) { HOSTS = d.hosts; seenAt = Date.now(); news().catch(() => {}); } return d; };
 async function look() { heard(await rest('rpc/relay_ask', {p_dev: '', p_new: [], p_want: []})); return host(); }
 
 /* ---- questions and answers: everything that is asked at the same moment travels together ---- */
-let OUT = [], WAIT = new Map(), busy = false;
-const ask = (dev, q, ms) => new Promise((ok, no) => { OUT.push({dev, q: JSON.stringify(q), ok, no, till: Date.now() + (ms || 25000)}); if (!busy) { busy = true; setTimeout(pump, 12); } });
+let OUT = [], WAIT = new Map(), busy = false, NOW = null;   // NOW ends a short rest, when something new is asked
+const ask = (dev, q, ms) => new Promise((ok, no) => { OUT.push({dev, q: JSON.stringify(q), ok, no, till: Date.now() + (ms || 25000)}); if (!busy) { busy = true; setTimeout(pump, 12); } else if (NOW) NOW(); });
 async function pump() { let fails = 0, idle = 0;
   while (OUT.length || WAIT.size) { const dev = (OUT[0] || [...WAIT.values()][0]).dev, now = [], rest0 = []; let size = 0; OUT.forEach(x => (x.dev === dev && now.length < 40 && (size += x.q.length) < 1500000 || x.dev === dev && !now.length ? now : rest0).push(x)); OUT = rest0; const want = [...WAIT].filter(([, x]) => x.dev === dev).map(([k]) => k);
     try { const d = heard(await rest('rpc/relay_ask', {p_dev: dev, p_new: now.map(x => x.q), p_want: want})); fails = 0; d.ids.forEach((id, i) => WAIT.set(id, now[i])); d.got.forEach(g => { const x = WAIT.get(g.id); if (x) { WAIT.delete(g.id); x.ok(JSON.parse(g.a)); } }); idle = now.length || d.got.length ? 0 : idle + 1; const h = HOSTS.find(x => x.dev === dev); if (!h || !on(h)) { [...WAIT].forEach(([k, x]) => { if (x.dev === dev) { WAIT.delete(k); x.no(new Off('The computer is not answering')); } }); } }
     catch (e) { fails++; if (e instanceof Off && fails < 3 && !now.length) { await new Promise(r => setTimeout(r, 700)); continue; } now.forEach(x => x.no(e)); if (fails >= 3 || !(e instanceof Off)) { WAIT.forEach(x => x.no(e)); WAIT.clear(); } }
-    const t = Date.now(); WAIT.forEach((x, k) => { if (t > x.till) { WAIT.delete(k); x.no(new Off('The computer is not answering')); } }); if (!OUT.length && WAIT.size) await new Promise(r => setTimeout(r, idle > 12 ? 600 : 200)); }
+    const t = Date.now(); WAIT.forEach((x, k) => { if (t > x.till) { WAIT.delete(k); x.no(new Off('The computer is not answering')); } }); if (!OUT.length && WAIT.size) await new Promise(r => { NOW = () => { NOW = null; r(); }; setTimeout(r, idle > 25 ? 600 : idle > 6 ? 150 : 70); }); }
   busy = false; }
 async function open(a) { const b = Uint8Array.from(atob(a.b), c => c.charCodeAt(0)); return a.z ? new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()) : b; }
 const say = (d, s) => new Response(JSON.stringify(d), {status: s || 200, headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store'}});
@@ -73,17 +73,50 @@ async function api(path, body) {
   if (body !== undefined && !inRoom && (PC.test(path) || path.startsWith('/api/account') && body.password)) return {s: 200, t: 'application/json', d: new TextEncoder().encode('{"error":"This can only be done on the computer itself"}')};
   try { const h = await host() || (Date.now() - seenAt > 4000 ? await look() : null); if (!h) throw new Off('The computer is not answering'); const k = await token(h.dev); if (!k) return {s: 401, t: 'application/json', d: new TextEncoder().encode('{"error":"Please log in","need_login":true}')};
     const a = await ask(h.dev, {p: path, k, ...(body === undefined ? {} : {b: body})}, body === undefined ? 25000 : 35000), d = await open(a); if (a.s === 401) await leave();   // logged out on the computer: also here
-    if (path === '/api/state' && a.s === 200) { LAST = {t: Date.now(), d}; if (!(LAST.t - (api.kept || 0) < 15000)) { api.kept = LAST.t; put('last', LAST); } } return {s: a.s, t: a.t, n: a.n, d};
+    if (body === undefined) keepOld(path, {s: a.s, t: a.t, d}).catch(() => {}); else { gen++; NEXT = null; if (SWITCH.test(path)) await forget(); } if (path === '/api/state' && a.s === 200) { LAST = {t: Date.now(), d}; if (!(LAST.t - (api.kept || 0) < 15000)) { api.kept = LAST.t; put('last', LAST); } } return {s: a.s, t: a.t, n: a.n, d};
   } catch (e) { if (e instanceof Out) return {s: 401, t: 'application/json', d: new TextEncoder().encode('{"error":"Please log in","need_login":true}')}; if (body !== undefined) return {s: 200, t: 'application/json', d: new TextEncoder().encode(JSON.stringify({error: e instanceof Off ? 'No answer from your bot. Check what happened before you press it again' : e.message}))}; throw e; }
 }
 const back = x => new Response(x.d, {status: x.s, headers: {'Content-Type': x.t, 'Cache-Control': 'no-store', ...(x.n ? {'Content-Disposition': x.n} : {})}});
 function once(path) { let p = FLY.get(path); if (!p) { p = api(path).finally(() => FLY.delete(path)); FLY.set(path, p); } return p; }   // the same question twice at once is asked once
-async function page(name) {   // the look of the bot comes from the computer itself, so it is always the version that runs there; it is kept until that changes
-  const h = await host() || await look().catch(() => null); let v = h && h.info && h.info.v; const old = await get('pages'); if (!v) v = old; if (!v) throw new Off('The computer is not answering');
-  if (v !== old) await put('pages', v); const c = await caches.open('bot-' + v), u = BASE + 'bot/' + name, hit = await c.match(u); if (hit) return hit; if (!h) throw new Off('The computer is not answering');
-  const a = await ask(h.dev, {p: '/' + name}); if (a.s !== 200) return say({error: 'not found'}, 404); let d = await open(a); if (name === 'index.html') d = new TextDecoder().decode(d).replace('</head>', '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="apple-touch-icon" href="' + BASE + 'icon.png"><link rel="manifest" href="' + BASE + 'manifest.json"></head>').replace('<script src="/app.js">', '<script>window.ADK_WEB=' + JSON.stringify(BASE) + '</script><script src="/remote.js"></script><script src="/app.js">');
-  const r = new Response(d, {headers: {'Content-Type': a.t}}); await c.put(u, r.clone()); caches.keys().then(k => k.filter(n => n.startsWith('bot-') && n !== 'bot-' + v).forEach(n => caches.delete(n))); return r;
+/* The look of the bot is the version that runs there. It comes in one locked parcel from the fast network of this app; the key for it comes from the bot. When there is
+   no parcel, each file comes from the bot itself. What is on the screen stays one whole version, and the next one is brought in the background */
+let CUR, GET1 = null, tried = '';
+const TY = {js: 'application/javascript', css: 'text/css', html: 'text/html; charset=utf-8', ico: 'image/x-icon'}, at = name => BASE + 'bot/' + name, DONE = BASE + 'bot/done';
+const dress = t => t.replace('</head>', '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="apple-touch-icon" href="' + BASE + 'icon.png"><link rel="manifest" href="' + BASE + 'manifest.json"></head>').replace('<script src="/app.js">', '<script>window.ADK_WEB=' + JSON.stringify(BASE) + '</script><script src="/remote.js"></script><script src="/app.js">');
+const whole = async v => !!v && !!await (await caches.open('bot-' + v)).match(DONE);
+async function parcel(v, key) { if (await whole(v)) return true; if (!/^[0-9a-f]{16}$/.test(v) || !/^[0-9a-f]{64}$/.test(key || '')) return false;
+  const c = new AbortController(), t = setTimeout(() => c.abort(), 9000); let r; try { r = await fetch(BASE + 'w/' + v + '.bin', {signal: c.signal}); if (!r.ok) return false; r = await r.arrayBuffer(); } catch (e) { return false; } finally { clearTimeout(t); }
+  const k = await crypto.subtle.importKey('raw', Uint8Array.from(key.match(/../g), x => parseInt(x, 16)), 'AES-GCM', false, ['decrypt']), z = await crypto.subtle.decrypt({name: 'AES-GCM', iv: r.slice(0, 12)}, k, r.slice(12)), d = JSON.parse(await new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream('gzip'))).text()), b = await caches.open('bot-' + v);
+  await Promise.all(Object.entries(d).map(([n, x]) => b.put(at(n), new Response(n === 'index.html' ? dress(x) : x, {headers: {'Content-Type': TY[n.split('.').pop()]}})))); await b.put(DONE, new Response('1')); return true; }
+async function piece(h, name) { const a = await ask(h.dev, {p: '/' + name}); if (a.s !== 200) return null; const d = await open(a); return new Response(name === 'index.html' ? dress(new TextDecoder().decode(d)) : d, {headers: {'Content-Type': a.t}}); }
+async function single(h) {   // no parcel there: every file from the bot itself
+  const v = h.info.v, b = await caches.open('bot-' + v), i = await piece(h, 'index.html'); if (!i) return false; const t = await i.clone().text(), n = [...new Set([...t.matchAll(/(?:src|href)="\/([\w-]+\.(?:js|css|ico))"/g)].map(m => m[1]))], r = await Promise.all(n.map(async x => [x, await b.match(at(x)) || await piece(h, x)]));
+  const now = await host(); if (now && now.info.v !== v || r.some(x => !x[1])) return false; await Promise.all(r.map(x => b.put(at(x[0]), x[1]))); await b.put(at('index.html'), i); await b.put(DONE, new Response('1')); return true; }
+async function news() {   // the bot has another version than the screen: bring it, then tell the page
+  const h = await host(), v = h && (h.info || {}).v; if (!v || GET1 || tried === v) return; CUR = CUR || await get('pages'); if (!CUR || CUR === v) return; tried = v;
+  GET1 = parcel(v, h.info.wk).catch(() => false).then(ok => ok || single(h)).then(async ok => { if (ok) (await self.clients.matchAll({type: 'window'})).forEach(c => c.postMessage({fresh: v})); else throw 0; }).catch(() => { setTimeout(() => { tried = ''; }, 15000); }).finally(() => { GET1 = null; }); await GET1; }
+async function page(name) {
+  CUR = CUR || await get('pages');
+  if (name === 'index.html') { let h = await host(), v = h && (h.info || {}).v;
+    if (CUR && await whole(CUR) && await get('auth')) { if (v && v !== CUR && await whole(v)) await turn(v); else if (!h) look().catch(() => {}); }   // straight away; what is new comes behind it
+    else { h = h || await look(); v = h && (h.info || {}).v; if (!v) { if (!CUR) throw new Off('The computer is not answering'); } else { await parcel(v, h.info.wk).catch(() => {}); if (v !== CUR) await turn(v); } } }
+  if (!CUR) { const h = await host() || await look(); if (!h || !(h.info || {}).v) throw new Off('The computer is not answering'); await turn(h.info.v); }
+  const c = await caches.open('bot-' + CUR), hit = await c.match(at(name)); if (hit) return hit; const h = await host() || await look().catch(() => null); if (!h) throw new Off('The computer is not answering');
+  const r = await piece(h, name); if (!r) return say({error: 'not found'}, 404); if (h.info.v === CUR) await c.put(at(name), r.clone()); return r;
 }
+async function turn(v) { CUR = v; await put('pages', v); caches.keys().then(k => k.filter(n => n.startsWith('bot-') && n !== 'bot-' + v).forEach(n => caches.delete(n))); }
+
+/* ---- what was on the screen last time, shown at once while the new numbers are on their way. Gone after a log out, and closed while Face ID is asked ---- */
+const OLD = 'old-numbers', KEEP = /^\/api\/(state|heatmap|watchlist|calendar_mini|dxy|trades|real|journal|fund|strategies|accounts|holidays|me|health|settings|candles|volatility|correl|hours|backtests)(\?|$)/, SWITCH = /^\/api\/(account\/(use|connect|login|remove)|settings|cloud|auth)/;
+let kept3 = new Map();
+async function keepOld(path, x) { if (!KEEP.test(path) || x.s !== 200 || x.d.length > 700000 || x.d.length < 90 || Date.now() - (kept3.get(path) || 0) < 15000) return; kept3.set(path, Date.now()); if (kept3.size > 300) kept3 = new Map(); const c = await caches.open(OLD); await c.put(BASE + 'old' + path, new Response(x.d, {headers: {'Content-Type': x.t, 'X-At': '' + Date.now()}})); const k = await c.keys(); if (k.length > 60) k.slice(0, k.length - 60).forEach(q => c.delete(q)); if (!await get('auth')) await forget(); }   // logged out meanwhile: nothing stays
+async function old(path) { if (!await get('auth') || !KEEP.test(path)) return null; const r = await (await caches.open(OLD)).match(BASE + 'old' + path); return r && Date.now() - r.headers.get('X-At') < 7 * 864e5 ? r : null; }
+const forget = () => { kept3 = new Map(); return caches.delete(OLD); };
+
+/* ---- while somebody looks, the next numbers are ordered before they are asked for ---- */
+let NEXT = null, gen = 0;
+async function state() { const n = NEXT; NEXT = null; const p = n && n.g === gen && Date.now() - n.t < 6000 ? n.p : once('/api/state'); let x; try { x = await p; } catch (e) { if (!n) throw e; x = await once('/api/state'); }
+  const g = gen; setTimeout(() => { if (!NEXT && g === gen) { const q = api('/api/state'); q.catch(() => {}); NEXT = {t: Date.now(), g, p: q}; } }, 900); return x; }
 
 /* ---- two-step code when the computer is off (the same check as in the bot) ---- */
 async function totp(secret, code) { const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'; let bits = ''; for (const c of secret.toUpperCase().replace(/=+$/, '')) bits += A.indexOf(c).toString(2).padStart(5, '0'); const key = await crypto.subtle.importKey('raw', Uint8Array.from(bits.match(/.{8}/g).map(b => parseInt(b, 2))), {name: 'HMAC', hash: 'SHA-1'}, false, ['sign']), n = Math.floor(Date.now() / 30000);
@@ -126,14 +159,14 @@ const own = {
   async roomdo(b) { return {ok: await rest('rpc/room_want', {p_do: b.do})}; },
   async admin(b) { if (!/^(adm_[a-z]+|shelf_add)$/.test(b.f)) return {error: 'Unknown action'}; return {r: await rest('rpc/' + b.f, b.a || {})}; },
   async last() { LAST = LAST || await get('last'); return LAST ? {t: LAST.t, d: JSON.parse(new TextDecoder().decode(LAST.d))} : {}; },
-  async device(b) { WANT = b.dev; await put('dev', b.dev); return {ok: true}; },
+  async device(b) { WANT = b.dev; NEXT = null; gen++; await forget(); await put('dev', b.dev); return {ok: true}; },
   async logout() { try { const h = await host(); if (h && await token(h.dev)) await Promise.race([api('/api/auth/logout', {}), new Promise(r => setTimeout(r, 4000))]); } catch (e) {} await leave(); return {ok: true}; },
   async doc(b, q) { return (await doc(q.get('n'))) || {}; },
   async docs() { return (await rest('bot_data?select=name')).map(x => x.name); },
   async watch(b) { for (let i = 0; i < 4; i++) { const d = await doc('watch'); if (!d) throw new Error('Your watchlist is not online yet'); const L = d.data[b.list]; if (!L || !L[b.symbol]) throw new Error('That symbol is no longer on the list'); if (b.remove) delete L[b.symbol]; else L[b.symbol].trading = !!b.on; if (await rest('rpc/put_doc', {p_name: 'watch', p_data: d.data, p_rev: d.rev, p_device: 'web'})) return {ok: true}; } throw new Error('It changed on another device at the same moment. Try again'); }
 };
 self.addEventListener('fetch', e => { const u = new URL(e.request.url); if (u.origin !== location.origin) return; const p = u.pathname, m = e.request.method;
-  if (p.startsWith('/api/')) return e.respondWith((async () => { try { if (await locked()) return say({error: 'Locked'}, 423); if (m === 'GET') return back(await once(p + u.search)); const t = await e.request.text(); return back(await api(p, t ? JSON.parse(t) : {})); } catch (x) { return Response.error(); } })());
+  if (p.startsWith('/api/')) return e.respondWith((async () => { try { if (await locked()) return say({error: 'Locked'}, 423); if (m === 'GET') { if (e.request.headers.get('X-Old')) return await old(p + u.search) || new Response(null, {status: 204}); return back(p === '/api/state' ? await state() : await once(p + u.search)); } const t = await e.request.text(); return back(await api(p, t ? JSON.parse(t) : {})); } catch (x) { return Response.error(); } })());
   if (p.startsWith(BASE + '_/')) return e.respondWith((async () => { try { const nm = p.slice(BASE.length + 2), f = own[nm]; if (!FREE.includes(nm) && await locked()) return say({locked: true}, 423); return say(await f(m === 'POST' ? await e.request.json() : {}, u.searchParams)); } catch (x) { return say({error: x instanceof Off ? 'There is no internet right now' : x instanceof Out ? 'Please log in' : x.message, off: x instanceof Off, out: x instanceof Out}); } })());
   if (p === BASE + 'ui') return e.respondWith((async () => { if (await locked()) return Response.redirect(BASE + '?locked'); return page('index.html').catch(() => Response.redirect(BASE + '?off')); })());
   if (/^\/[\w-]+\.(js|css|ico)$/.test(p)) return e.respondWith(page(p.slice(1)).catch(() => Response.error()));
