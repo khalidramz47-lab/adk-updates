@@ -1,7 +1,7 @@
 /* ADK web app: carries every question of the page to the owner's own computer through the online account, and brings the answer back.
    Nothing secret is written here. The key below is the public one: it only opens the log in, and everybody can reach only their own computer. */
 'use strict';
-const CLOUD = 'https://ngafjbggpstonqchbsol.supabase.co', KEY = 'sb_publishable_v8KFATpz7vD3DgqR6NDv_Q_d5u0Y26z', V = '05fa9b01d224';
+const CLOUD = 'https://ngafjbggpstonqchbsol.supabase.co', KEY = 'sb_publishable_v8KFATpz7vD3DgqR6NDv_Q_d5u0Y26z', V = 'a584749da271';
 const BASE = new URL(self.registration.scope).pathname, SHELL = 'shell-' + V, FILES = ['', 'admin.html', 'admin.js', 'admin2.js', 'phone.html', 'phone.js', 'phone.css', 'gate.js', 'gate.css', 'icon.png', 'manifest.json'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(SHELL).then(c => Promise.all(FILES.map(f => c.add(new Request(BASE + f, {cache: 'reload'})))))); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith('shell-') && n !== SHELL).map(n => caches.delete(n)))).then(() => self.clients.claim())));
@@ -14,11 +14,12 @@ const get = k => tx('readonly', s => s.get(k)), put = (k, v) => tx('readwrite', 
 /* ---- the online account ---- */
 class Off extends Error {} class Out extends Error {}
 const WORDS = {user_already_exists: 'This email already has an account · use Log in', email_exists: 'This email already has an account · use Log in', weak_password: 'Choose a stronger password (longer, with numbers)', email_address_invalid: 'Check your email address', invalid_credentials: 'That email or password is not right', email_not_confirmed: 'Open the email you got and press the link in it, then log in', over_request_rate_limit: 'Too many tries · wait a minute and try again'};
+const CODE = {expired: 'This invitation code is expired. Ask for a new one.', wrong: 'This invitation code is not right. Check it, or ask for a new one.'};
 async function http(path, body, access, method) {
   let r; const c = new AbortController(), t = setTimeout(() => c.abort(), 20000);
   try { r = await fetch(CLOUD + path, {method: method || (body ? 'POST' : 'GET'), headers: {apikey: KEY, 'Content-Type': 'application/json', ...(access ? {Authorization: 'Bearer ' + access} : {})}, body: body ? JSON.stringify(body) : undefined, cache: 'no-store', signal: c.signal}); } catch (e) { throw new Off('No internet'); } finally { clearTimeout(t); }
   const s = await r.text(); let d = null; try { d = s ? JSON.parse(s) : null; } catch (e) {}
-  if (r.ok) return d; if (d && d.error_code === 'unexpected_failure' && path === '/auth/v1/signup') throw new Error('This invite code is not right, or it was already used. Ask the person who gave it to you'); if (r.status >= 500) throw new Off('The online account is busy'); const e = new Error(WORDS[d && (d.error_code || d.code)] || (d && (d.msg || d.message)) || 'Error ' + r.status); e.code = d && (d.error_code || d.code) || r.status; e.status = r.status; throw e;
+  if (r.ok) return d; if (r.status === 500 && path === '/auth/v1/signup') throw new Error(CODE.expired); if (r.status >= 500) throw new Off('The online account is busy'); const e = new Error(WORDS[d && (d.error_code || d.code)] || (d && (d.msg || d.message)) || 'Error ' + r.status); e.code = d && (d.error_code || d.code) || r.status; e.status = r.status; throw e;
 }
 let AU, REF; const keepAuth = (t, email) => { AU = {a: t.access_token, r: t.refresh_token, x: Date.now() + (t.expires_in || 3600) * 1000 - 120000, email, id: t.user.id}; return put('auth', AU); };
 async function access(fresh) { AU = AU || await get('auth'); if (!AU) throw new Out('Log in'); if (!fresh && Date.now() < AU.x) return AU.a;
@@ -131,6 +132,7 @@ const own = {
     try { const h = await look(); if (h) { const d = await hello(h, b.code, b.kind); if (d.ok) return {ok: true}; await leave(true); return d; }
       const p = ((await doc('profile')) || {}).data || {}; if (p.totp_on && !(b.code && await totp(p.totp, b.code))) { await leave(true); return {need_code: true, ...(b.code ? {error: 'That code is not right · use the newest code'} : {})}; } return {ok: true, off: true}; } catch (e) { await leave(true); throw e; } },
   async signup(b) { if (typeof DecompressionStream === 'undefined') return {error: 'This device is too old for the web app. It needs iOS or iPadOS 16.4 or newer'}; const email = String(b.email || '').trim(), name = String(b.name || '').trim().slice(0, 40);
+    const c = await http('/rest/v1/rpc/invite_check', {p_code: String(b.invite || '')}).catch(e => { if (e instanceof Off) throw e; }); if (CODE[c]) return {error: CODE[c]};
     const t = await http('/auth/v1/signup', {email, password: b.pw, data: {name, web: true, invite: String(b.invite || '')}}); if (!t || !t.access_token) return {error: t && ((t.user || t).identities || []).length ? 'Almost done. Open the email you got and press the link in it, then log in' : WORDS.user_already_exists};
     await leave(true); await keepAuth(t, email); await put('kind', b.kind); await rest('rpc/put_doc', {p_name: 'profile', p_data: {name, devs: {}}, p_rev: 0, p_device: 'web'}); await own.roomready(b).catch(() => {}); if (b.share) await rest('rpc/share_set', {p_yes: true}).catch(() => {}); if (b.photo) await rest('rpc/put_doc', {p_name: 'file:photo.jpg', p_data: {text: b.photo}, p_rev: 0, p_device: 'web'}).catch(() => {}); return {ok: true}; },
   async about(b) { let p = String(b.phone || '').replace(/\s+/g, ' ').trim(); if (p.startsWith('00')) p = '+' + p.slice(2).trim(); const n = p.replace(/\D/g, '').length, y = (Date.now() - new Date(b.dob + 'T12:00')) / 31557600000; if (!/^\+[\d ()./-]+$/.test(p) || n < 8 || n > 15) return {error: 'Type the phone number with its country code, for example +971 50 123 4567'}; if (!(y > 0 && y < 120)) return {error: 'Check the year of the date of birth'}; if (!['male', 'female', 'none'].includes(b.gender) || !/^[A-Z]{2}$/.test(b.nationality)) return {error: 'All four are needed'};
