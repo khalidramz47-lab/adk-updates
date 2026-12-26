@@ -1,7 +1,7 @@
 /* ADK web app: carries every question of the page to the owner's own computer through the online account, and brings the answer back.
    Nothing secret is written here. The key below is the public one: it only opens the log in, and everybody can reach only their own computer. */
 'use strict';
-const CLOUD = 'https://ngafjbggpstonqchbsol.supabase.co', KEY = 'sb_publishable_v8KFATpz7vD3DgqR6NDv_Q_d5u0Y26z', V = 'a584749da271';
+const CLOUD = 'https://ngafjbggpstonqchbsol.supabase.co', KEY = 'sb_publishable_v8KFATpz7vD3DgqR6NDv_Q_d5u0Y26z', V = '1b5f0560c45f';
 const BASE = new URL(self.registration.scope).pathname, SHELL = 'shell-' + V, FILES = ['', 'admin.html', 'admin.js', 'admin2.js', 'phone.html', 'phone.js', 'phone.css', 'gate.js', 'gate.css', 'icon.png', 'manifest.json'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(SHELL).then(c => Promise.all(FILES.map(f => c.add(new Request(BASE + f, {cache: 'reload'})))))); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith('shell-') && n !== SHELL).map(n => caches.delete(n)))).then(() => self.clients.claim())));
@@ -125,8 +125,9 @@ async function totp(secret, code) { const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
 const doc = async n => { const r = await rest('bot_data?select=rev,data&name=eq.' + encodeURIComponent(n)); return r && r[0] || null; };
 
 /* ---- what the app's own pages use ---- */
-const FREE = ['status', 'login', 'logout', 'challenge', 'unlock'];   // the only things that work while it is locked
+const FREE = ['us', 'status', 'login', 'logout', 'challenge', 'unlock'];   // the only things that work while it is locked
 const own = {
+  async us() { const d = await http('/rest/v1/rpc/us_info', {}).catch(() => null); return d && typeof d === 'object' ? d : {}; },
   async login(b) { if (typeof DecompressionStream === 'undefined') return {error: 'This device is too old for the web app. It needs iOS or iPadOS 16.4 or newer'};
     const email = String(b.email || '').trim(), t = await http('/auth/v1/token?grant_type=password', {email, password: b.pw}); await leave(true); await keepAuth(t, email); await put('kind', b.kind); WANT = null;
     try { const h = await look(); if (h) { const d = await hello(h, b.code, b.kind); if (d.ok) return {ok: true}; await leave(true); return d; }
