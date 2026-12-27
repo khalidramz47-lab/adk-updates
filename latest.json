@@ -1,1 +1,1 @@
-{"v": "20261227.131349", "note": "New strategies are there in seconds and need no approval, deleting works, Backtest button opens the right strategy, template and Excel work on the phone", "sig": "0q3zDPuKZkR+rZxXrY25U5+Y6gTcMyrxiqz9O3g53CV4uFb/bQwL+MlXOdo6eVlo8QU64X4sh1QD6lEbGJ4UBA=="}
+{"v": "20261227.134305", "note": "The server brings pandas, so strategies that use it can run", "sig": "VrIwgN5dlhmKzhdSKH3AXiIUSdGhlf9b3tBzfkVLkg4lUpNfMzazgdvdi3fg5nv0+dOYhMi/Xr7wsktBzPFFDQ=="}
