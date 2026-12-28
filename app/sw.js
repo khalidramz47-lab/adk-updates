@@ -1,9 +1,12 @@
 /* ADK web app: carries every question of the page to the owner's own computer through the online account, and brings the answer back.
    Nothing secret is written here. The key below is the public one: it only opens the log in, and everybody can reach only their own computer. */
 'use strict';
-const CLOUD = 'https://ngafjbggpstonqchbsol.supabase.co', KEY = 'sb_publishable_v8KFATpz7vD3DgqR6NDv_Q_d5u0Y26z', V = 'fa3fecc5b797';
-const BASE = new URL(self.registration.scope).pathname, SHELL = 'shell-' + V, FILES = ['', 'admin.html', 'admin.js', 'admin2.js', 'phone.html', 'phone.js', 'phone.css', 'gate.js', 'gate.css', 'icon.png', 'manifest.json'];
-self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(SHELL).then(c => Promise.all(FILES.map(f => c.add(new Request(BASE + f, {cache: 'reload'})))))); });
+const CLOUD = 'https://ngafjbggpstonqchbsol.supabase.co', KEY = 'sb_publishable_v8KFATpz7vD3DgqR6NDv_Q_d5u0Y26z', V = '374af79a315c';
+const BASE = new URL(self.registration.scope).pathname, SHELL = 'shell-' + V, FILES = ['', 'admin.html', 'admin.js', 'admin2.js', 'phone.html', 'phone.js', 'phone.css', 'gate.js', 'gate.css', 'lang.js', 'icon.png', 'manifest.json'];
+// one dictionary for each language: only the one that is used is brought, and it is kept for the time without internet
+const LANG = /^\/?(lang-(?:ar|ur|fa)\.js)$/, words = async f => { const c = await caches.open(SHELL), h = await c.match(BASE + f); if (h) return h; const r = await fetch(BASE + f, {cache: 'no-cache'}); if (r.ok) await c.put(BASE + f, r.clone()); return r; };
+const wordsAgain = async () => { for (const k of await caches.keys()) if (k.startsWith('shell-') && k !== SHELL) for (const q of await (await caches.open(k)).keys()) { const f = new URL(q.url).pathname.split('/').pop(); if (LANG.test(f)) await words(f).catch(() => {}); } };
+self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(SHELL).then(c => Promise.all(FILES.map(f => c.add(new Request(BASE + f, {cache: 'reload'}))))).then(wordsAgain)); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith('shell-') && n !== SHELL).map(n => caches.delete(n)))).then(() => self.clients.claim())));
 
 /* ---- a small memory that stays when the browser stops this helper ---- */
@@ -172,6 +175,7 @@ self.addEventListener('fetch', e => { const u = new URL(e.request.url); if (u.or
   if (p.startsWith('/api/')) return e.respondWith((async () => { try { if (await locked()) return say({error: 'Locked'}, 423); if (m === 'GET') { if (e.request.headers.get('X-Old')) return await old(p + u.search) || new Response(null, {status: 204}); return back(p === '/api/state' || p === '/api/two/state' ? await state(p) : await once(p + u.search)); } const t = await e.request.text(); return back(await api(p, t ? JSON.parse(t) : {})); } catch (x) { return Response.error(); } })());
   if (p.startsWith(BASE + '_/')) return e.respondWith((async () => { try { const nm = p.slice(BASE.length + 2), f = own[nm]; if (!FREE.includes(nm) && await locked()) return say({locked: true}, 423); return say(await f(m === 'POST' ? await e.request.json() : {}, u.searchParams)); } catch (x) { return say({error: x instanceof Off ? 'There is no internet right now' : x instanceof Out ? 'Please log in' : x.message, off: x instanceof Off, out: x instanceof Out}); } })());
   if (p === BASE + 'ui') return e.respondWith((async () => { if (await locked()) return Response.redirect(BASE + '?locked'); return page('index.html').catch(() => Response.redirect(BASE + '?off')); })());
+  if (LANG.test(p)) return e.respondWith(words(p.slice(1)).catch(() => Response.error()));
   if (/^\/[\w-]+\.(js|css|ico)$/.test(p)) return e.respondWith(page(p.slice(1)).catch(() => Response.error()));
-  if (p.startsWith(BASE) && m === 'GET') { const f = p.slice(BASE.length); if (FILES.includes(f)) e.respondWith(caches.open(SHELL).then(c => c.match(BASE + f)).then(r => r || fetch(e.request))); }
+  if (p.startsWith(BASE) && m === 'GET') { const f = p.slice(BASE.length); if (LANG.test(f)) return e.respondWith(words(f).catch(() => Response.error())); if (FILES.includes(f)) e.respondWith(caches.open(SHELL).then(c => c.match(BASE + f)).then(r => r || fetch(e.request))); }
 });
