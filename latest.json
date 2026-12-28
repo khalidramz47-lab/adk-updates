@@ -1,1 +1,1 @@
-{"v": "20261228.135904", "note": "The assistant knows how each missed trade would have ended: won, lost or never filled, also those that waited for your approval", "sig": "NHCkVkNBT8fnokA4UI0P5j0+u4tRcbLgfUpFoNlBlcXw5L2ztif0/4adramQOlbcYqJWJJvE+W/mR61fmRw/Bw=="}
+{"v": "20261228.223039", "note": "A strategy can close its trades after a set time (for V12: 24 hours). Backtests use the commission your account really paid", "sig": "O+SwtWPQiUv7LISO77a4qZF0YACpOJjJGjspQe5OG0ppP/vZsD5r+Rhb9nMpoFIMA4ps1TrQ8BPz/BAWp2UuDw=="}
