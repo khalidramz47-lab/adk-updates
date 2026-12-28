@@ -2,7 +2,7 @@
    into that language at the moment it appears on the page. A text that is not in the dictionary stays English. The program itself never sees a translated text. */
 'use strict';
 const LNG = (() => {
-  const NAMES = {en: 'English', ar: 'العربية'}, LOC = {ar: 'ar-AE-u-nu-latn-ca-gregory', ur: 'ur-PK-u-nu-latn-ca-gregory', fa: 'fa-IR-u-nu-latn-ca-gregory'};
+  const NAMES = {en: 'English', ar: 'العربية', ur: 'اردو', fa: 'فارسی'}, LOC = {ar: 'ar-AE-u-nu-latn-ca-gregory', ur: 'ur-PK-u-nu-latn-ca-gregory', fa: 'fa-IR-u-nu-latn-ca-gregory'};
   const read = k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, keep = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} };
   let cur = read('adk_lang') || 'en'; if (!NAMES[cur]) cur = 'en';
   const A = {cur, NAMES, rtl: cur !== 'en', t: s => s, load() {}, txt: e => e.innerText || e.text || '', attr: (e, k) => e.getAttribute(k) || '', loc: cur === 'en' ? undefined : LOC[cur],
