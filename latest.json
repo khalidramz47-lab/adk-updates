@@ -1,1 +1,1 @@
-{"v": "20270102.044747", "note": "Risk management says if your bot can trade with your balance. Deposits are no profit any more, clearer message when a broker refuses, calmer connection", "sig": "P6rOAmdEET2dCfnK+xBF+zTMbGYPWXLg85TuXpG6zi9SvZx1l8XIB/PznUmuHKUi9w/ohzv0dhhuhinwN+anAA=="}
+{"v": "20270102.110522", "note": "Steadier connection: the server asks once for all bots. Clearer message when the connection is busy, and the right percent in the weekly report", "sig": "cvZv1eFwr5pCk+LI/tYV68t3ExZCVQVDhDEZfgl2FN14+XdqFa39/spkC8CMdiasgNXDBgsnINu07KHGCiaQDw=="}

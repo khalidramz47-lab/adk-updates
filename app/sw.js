@@ -1,7 +1,7 @@
 /* ADK web app: carries every question of the page to the owner's own computer through the online account, and brings the answer back.
    Nothing secret is written here. The key below is the public one: it only opens the log in, and everybody can reach only their own computer. */
 'use strict';
-const CLOUD = 'https://ngafjbggpstonqchbsol.supabase.co', KEY = 'sb_publishable_v8KFATpz7vD3DgqR6NDv_Q_d5u0Y26z', V = '72ea69d7fd4d';
+const CLOUD = 'https://ngafjbggpstonqchbsol.supabase.co', KEY = 'sb_publishable_v8KFATpz7vD3DgqR6NDv_Q_d5u0Y26z', V = '2bc6182f913e';
 const BASE = new URL(self.registration.scope).pathname, SHELL = 'shell-' + V, FILES = ['', 'admin.html', 'admin.js', 'admin2.js', 'phone.html', 'phone.js', 'phone.css', 'gate.js', 'gate.css', 'lang.js', 'icon.png', 'manifest.json'];
 // one dictionary for each language: only the one that is used is brought, and it is kept for the time without internet
 const LANG = /^\/?(lang-(?:ar|ur|fa)\.js)$/, words = async f => { const c = await caches.open(SHELL), h = await c.match(BASE + f); if (h) return h; const r = await fetch(BASE + f, {cache: 'no-cache'}); if (r.ok) await c.put(BASE + f, r.clone()); return r; };
@@ -18,11 +18,13 @@ const get = k => tx('readonly', s => s.get(k)), put = (k, v) => tx('readwrite', 
 class Off extends Error {} class Out extends Error {}
 const WORDS = {user_already_exists: 'This email already has an account · use Log in', email_exists: 'This email already has an account · use Log in', weak_password: 'Choose a stronger password (longer, with numbers)', email_address_invalid: 'Check your email address', invalid_credentials: 'That email or password is not right', email_not_confirmed: 'Open the email you got and press the link in it, then log in', over_request_rate_limit: 'Too many tries · wait a minute and try again'};
 const CODE = {expired: 'This invitation code is expired. Ask for a new one.', wrong: 'This invitation code is not right. Check it, or ask for a new one.'};
+let bad = 0, rest1 = 0;   // the online account is overloaded: a short rest between two tries, longer each time
 async function http(path, body, access, method) {
+  const db = path.startsWith('/rest/'); if (db && Date.now() < rest1) throw new Off('The online account is busy'); const tired = () => { if (db && ++bad > 2) rest1 = Date.now() + Math.min(8000, 1000 * 2 ** (bad - 3)); };
   let r; const c = new AbortController(), t = setTimeout(() => c.abort(), 20000);
-  try { r = await fetch(CLOUD + path, {method: method || (body ? 'POST' : 'GET'), headers: {apikey: KEY, 'Content-Type': 'application/json', ...(access ? {Authorization: 'Bearer ' + access} : {})}, body: body ? JSON.stringify(body) : undefined, cache: 'no-store', signal: c.signal}); } catch (e) { throw new Off('No internet'); } finally { clearTimeout(t); }
+  try { r = await fetch(CLOUD + path, {method: method || (body ? 'POST' : 'GET'), headers: {apikey: KEY, 'Content-Type': 'application/json', ...(access ? {Authorization: 'Bearer ' + access} : {})}, body: body ? JSON.stringify(body) : undefined, cache: 'no-store', signal: c.signal}); } catch (e) { tired(); throw new Off('No internet'); } finally { clearTimeout(t); }
   const s = await r.text(); let d = null; try { d = s ? JSON.parse(s) : null; } catch (e) {}
-  if (r.ok) return d; if (r.status === 500 && path === '/auth/v1/signup') throw new Error(CODE.expired); if (r.status >= 500) throw new Off('The online account is busy'); const e = new Error(WORDS[d && (d.error_code || d.code)] || (d && (d.msg || d.message)) || 'Error ' + r.status); e.code = d && (d.error_code || d.code) || r.status; e.status = r.status; throw e;
+  if (r.status < 500) bad = 0; if (r.ok) return d; if (r.status === 500 && path === '/auth/v1/signup') throw new Error(CODE.expired); if (r.status >= 500) { tired(); throw new Off('The online account is busy'); } const e = new Error(WORDS[d && (d.error_code || d.code)] || (d && (d.msg || d.message)) || 'Error ' + r.status); e.code = d && (d.error_code || d.code) || r.status; e.status = r.status; throw e;
 }
 let AU, REF; const keepAuth = (t, email) => { AU = {a: t.access_token, r: t.refresh_token, x: Date.now() + (t.expires_in || 3600) * 1000 - 120000, email, id: t.user.id}; return put('auth', AU); };
 async function access(fresh) { AU = AU || await get('auth'); if (!AU) throw new Out('Log in'); if (!fresh && Date.now() < AU.x) return AU.a;
@@ -153,7 +155,7 @@ const own = {
   async status() { AU = AU || await get('auth'); if (!AU) return {in: false}; if (await locked()) return {in: true, locked: true, email: AU.email}; let h = await host(), err; if (!h || Date.now() - seenAt > 5000) try { h = await look(); } catch (e) { if (e instanceof Out) return {in: false}; err = e.message; } if (!AU) return {in: false};
     let k = h && await token(h.dev), need; if (h && !k) try { const d = await hello(h); k = d.k; need = d.need_code; } catch (e) { h = null; } LAST = LAST || await get('last');
     let step, name; if (!h && !err && !HOSTS.length) try { const L = await own.docs(); if (!L.includes('settings')) { const p = ((await doc('profile')) || {}).data || {}; name = p.name; step = ['phone', 'gender', 'dob', 'nationality'].every(k => p[k]) ? 'ready' : 'about'; } } catch (e) {}   // made here, and no computer yet
-    return {in: true, step, name, email: AU.email, net: !err, need, host: h && {dev: h.dev, name: h.name, ...h.info}, hosts: HOSTS.map(x => ({dev: x.dev, name: x.name, on: on(x), ago: Math.round(ago(x)), run: !!(x.info || {}).run, room: !!(x.info || {}).room})), last: LAST && LAST.t}; },
+    return {in: true, step, name, email: AU.email, net: !err, busy: !!err && navigator.onLine !== false, need, host: h && {dev: h.dev, name: h.name, ...h.info}, hosts: HOSTS.map(x => ({dev: x.dev, name: x.name, on: on(x), ago: Math.round(ago(x)), run: !!(x.info || {}).run, room: !!(x.info || {}).room})), last: LAST && LAST.t}; },
   /* the ADK server: a bot without a computer of your own */
   async room() { const r = await rest('rpc/room_me', {p_seen: 9e15}); return {...r, notices: undefined, email: (AU || {}).email}; },
   async roomjoin() { await rest('rpc/room_join', {}); return own.room(); },
