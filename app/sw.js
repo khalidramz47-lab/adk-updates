@@ -1,7 +1,7 @@
 /* ADK web app: carries every question of the page to the owner's own computer through the online account, and brings the answer back.
    Nothing secret is written here. The key below is the public one: it only opens the log in, and everybody can reach only their own computer. */
 'use strict';
-const CLOUD = 'https://ngafjbggpstonqchbsol.supabase.co', KEY = 'sb_publishable_v8KFATpz7vD3DgqR6NDv_Q_d5u0Y26z', V = '2ebc1eea2c44';
+const CLOUD = 'https://ngafjbggpstonqchbsol.supabase.co', KEY = 'sb_publishable_v8KFATpz7vD3DgqR6NDv_Q_d5u0Y26z', V = '72ea69d7fd4d';
 const BASE = new URL(self.registration.scope).pathname, SHELL = 'shell-' + V, FILES = ['', 'admin.html', 'admin.js', 'admin2.js', 'phone.html', 'phone.js', 'phone.css', 'gate.js', 'gate.css', 'lang.js', 'icon.png', 'manifest.json'];
 // one dictionary for each language: only the one that is used is brought, and it is kept for the time without internet
 const LANG = /^\/?(lang-(?:ar|ur|fa)\.js)$/, words = async f => { const c = await caches.open(SHELL), h = await c.match(BASE + f); if (h) return h; const r = await fetch(BASE + f, {cache: 'no-cache'}); if (r.ok) await c.put(BASE + f, r.clone()); return r; };
@@ -47,7 +47,7 @@ async function proven(b, pub) { const cd = u8(b.client), ad = u8(b.auth); if (!a
   const k = await crypto.subtle.importKey('spki', u8(pub), {name: 'ECDSA', namedCurve: 'P-256'}, false, ['verify']), h = await sha(cd), m = new Uint8Array(ad.length + 32); m.set(ad); m.set(h, ad.length); return crypto.subtle.verify({name: 'ECDSA', hash: 'SHA-256'}, k, sig, m); }
 
 /* ---- which computer answers ---- */
-let HOSTS = [], seenAt = 0, TOK = {}, WANT; const ago = h => h.ago + (Date.now() - seenAt) / 1000, on = h => ago(h) < 16;
+let HOSTS = [], seenAt = 0, TOK = {}, WANT; const ago = h => h.ago + (Date.now() - seenAt) / 1000, on = h => h.ago < 24 && Date.now() - seenAt < 40000;   // the online account rests for up to 20 seconds now and then, the bot goes on meanwhile
 async function host() { if (WANT === undefined) WANT = await get('dev') || null; const L = HOSTS.filter(on); return L.find(h => h.dev === WANT) || L.sort((a, b) => (b.info || {}).run - (a.info || {}).run || (a.info || {}).mac - (b.info || {}).mac)[0] || null; }
 const heard = d => { if (d && d.hosts) { HOSTS = d.hosts; seenAt = Date.now(); news().catch(() => {}); } return d; };
 async function look() { heard(await rest('rpc/relay_ask', {p_dev: '', p_new: [], p_want: []})); return host(); }
