@@ -1,7 +1,7 @@
 /* ADK web app: carries every question of the page to the owner's own computer through the online account, and brings the answer back.
    Nothing secret is written here. The key below is the public one: it only opens the log in, and everybody can reach only their own computer. */
 'use strict';
-const CLOUD = 'https://ngafjbggpstonqchbsol.supabase.co', KEY = 'sb_publishable_v8KFATpz7vD3DgqR6NDv_Q_d5u0Y26z', V = '1526b3c88b68';
+const CLOUD = 'https://ngafjbggpstonqchbsol.supabase.co', KEY = 'sb_publishable_v8KFATpz7vD3DgqR6NDv_Q_d5u0Y26z', V = 'aa1bf3eaa592';
 const BASE = new URL(self.registration.scope).pathname, SHELL = 'shell-' + V, FILES = ['', 'admin.html', 'admin.js', 'admin2.js', 'admin3.js', 'phone.html', 'phone.js', 'phone.css', 'gate.js', 'gate.css', 'lang.js', 'icon.png', 'manifest.json'];
 // one dictionary for each language: only the one that is used is brought, and it is kept for the time without internet
 const LANG = /^\/?(lang-(?:ar|ur|fa)\.js)$/, words = async f => { const c = await caches.open(SHELL), h = await c.match(BASE + f); if (h) return h; const r = await fetch(BASE + f, {cache: 'no-cache'}); if (r.ok) await c.put(BASE + f, r.clone()); return r; };
@@ -130,8 +130,13 @@ async function totp(secret, code) { const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
 const doc = async n => { const r = await rest('bot_data?select=rev,data&name=eq.' + encodeURIComponent(n)); return r && r[0] || null; };
 
 /* ---- what the app's own pages use ---- */
-const FREE = ['us', 'status', 'login', 'logout', 'challenge', 'unlock'];   // the only things that work while it is locked
+const FREE = ['diag', 'us', 'status', 'login', 'logout', 'challenge', 'unlock'];   // the only things that work while it is locked
 const own = {
+  /* what is down? This device tests every part itself, so it also works when the online account is away */
+  async diag() { const go = async (u, o) => { const t = Date.now(); try { const r = await fetch(u, {cache: 'no-store', signal: AbortSignal.timeout(9000), ...o}); return {ok: r.status < 500, ms: Date.now() - t}; } catch (e) { return {ok: false, ms: Date.now() - t}; } }, H = {apikey: KEY, 'Content-Type': 'application/json'}, out = {t: Date.now()};
+    [out.gh, out.sb, out.db] = await Promise.all([go(BASE + 'manifest.json?t=' + Date.now()), go(CLOUD + '/auth/v1/health', {headers: H}), go(CLOUD + '/rest/v1/rpc/us_info', {method: 'POST', headers: H, body: '{}'})]);
+    if (!out.db.ok && out.gh.ok) out.say = await fetch('https://status.supabase.com/api/v2/status.json', {cache: 'no-store', signal: AbortSignal.timeout(5000)}).then(r => r.json()).then(d => d.status.description).catch(() => '');
+    AU = AU || await get('auth'); out.in = !!AU; if (out.db.ok && AU) { rest1 = bad = 0; try { await look(); const h = HOSTS.find(x => (x.info || {}).room) || HOSTS[0]; if (h) out.bot = {on: on(h), ago: Math.round(ago(h)), room: !!(h.info || {}).room}; const r = await rest('rpc/room_me', {p_seen: 9e15}); const q = r.room || {}; out.server = q.server_on; out.state = q.state; out.say2 = q.say; } catch (e) { out.half = true; } } return out; },
   async us() { const d = await http('/rest/v1/rpc/us_info', {}).catch(() => null); return d && typeof d === 'object' ? d : {}; },
   async login(b) { if (typeof DecompressionStream === 'undefined') return {error: 'This device is too old for the web app. It needs iOS or iPadOS 16.4 or newer'};
     const email = String(b.email || '').trim(), t = await http('/auth/v1/token?grant_type=password', {email, password: b.pw}); await leave(true); await keepAuth(t, email); await put('kind', b.kind); WANT = null;
