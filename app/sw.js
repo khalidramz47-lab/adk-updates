@@ -1,7 +1,7 @@
 /* ADK web app: carries every question of the page to the owner's own computer through the online account, and brings the answer back.
    Nothing secret is written here. The key below is the public one: it only opens the log in, and everybody can reach only their own computer. */
 'use strict';
-const CLOUD = 'https://ngafjbggpstonqchbsol.supabase.co', KEY = 'sb_publishable_v8KFATpz7vD3DgqR6NDv_Q_d5u0Y26z', V = 'aa1bf3eaa592';
+const CLOUD = 'https://ngafjbggpstonqchbsol.supabase.co', KEY = 'sb_publishable_v8KFATpz7vD3DgqR6NDv_Q_d5u0Y26z', V = 'f6c3be358c69';
 const BASE = new URL(self.registration.scope).pathname, SHELL = 'shell-' + V, FILES = ['', 'admin.html', 'admin.js', 'admin2.js', 'admin3.js', 'phone.html', 'phone.js', 'phone.css', 'gate.js', 'gate.css', 'lang.js', 'icon.png', 'manifest.json'];
 // one dictionary for each language: only the one that is used is brought, and it is kept for the time without internet
 const LANG = /^\/?(lang-(?:ar|ur|fa)\.js)$/, words = async f => { const c = await caches.open(SHELL), h = await c.match(BASE + f); if (h) return h; const r = await fetch(BASE + f, {cache: 'no-cache'}); if (r.ok) await c.put(BASE + f, r.clone()); return r; };
@@ -47,6 +47,8 @@ async function asked(b, type, ad) { const c = JSON.parse(new TextDecoder().decod
 async function proven(b, pub) { const cd = u8(b.client), ad = u8(b.auth); if (!await asked(b, 'webauthn.get', ad)) return false;
   const d = u8(b.sig), sig = new Uint8Array(64); let p = 2; for (const o of [0, 32]) { const n = d[p + 1]; let v = d.slice(p + 2, p + 2 + n); p += 2 + n; while (v.length > 32 && !v[0]) v = v.slice(1); sig.set(v, o + 32 - v.length); }
   const k = await crypto.subtle.importKey('spki', u8(pub), {name: 'ECDSA', namedCurve: 'P-256'}, false, ['verify']), h = await sha(cd), m = new Uint8Array(ad.length + 32); m.set(ad); m.set(h, ad.length); return crypto.subtle.verify({name: 'ECDSA', hash: 'SHA-256'}, k, sig, m); }
+
+const mine = async () => { AU = AU || await get('auth'); return !!AU && await get('boss') === AU.id; };   // is this the device of the owner? Kept here, so it is known also when the online account is away
 
 /* ---- which computer answers ---- */
 let HOSTS = [], seenAt = 0, TOK = {}, WANT; const ago = h => h.ago + (Date.now() - seenAt) / 1000, on = h => h.ago < 24 && Date.now() - seenAt < 40000;   // the online account rests for up to 20 seconds now and then, the bot goes on meanwhile
@@ -136,7 +138,8 @@ const own = {
   async diag() { const go = async (u, o) => { const t = Date.now(); try { const r = await fetch(u, {cache: 'no-store', signal: AbortSignal.timeout(9000), ...o}); return {ok: r.status < 500, ms: Date.now() - t}; } catch (e) { return {ok: false, ms: Date.now() - t}; } }, H = {apikey: KEY, 'Content-Type': 'application/json'}, out = {t: Date.now()};
     [out.gh, out.sb, out.db] = await Promise.all([go(BASE + 'manifest.json?t=' + Date.now()), go(CLOUD + '/auth/v1/health', {headers: H}), go(CLOUD + '/rest/v1/rpc/us_info', {method: 'POST', headers: H, body: '{}'})]);
     if (!out.db.ok && out.gh.ok) out.say = await fetch('https://status.supabase.com/api/v2/status.json', {cache: 'no-store', signal: AbortSignal.timeout(5000)}).then(r => r.json()).then(d => d.status.description).catch(() => '');
-    AU = AU || await get('auth'); out.in = !!AU; if (out.db.ok && AU) { rest1 = bad = 0; try { await look(); const h = HOSTS.find(x => (x.info || {}).room) || HOSTS[0]; if (h) out.bot = {on: on(h), ago: Math.round(ago(h)), room: !!(h.info || {}).room}; const r = await rest('rpc/room_me', {p_seen: 9e15}); const q = r.room || {}; out.server = q.server_on; out.state = q.state; out.say2 = q.say; } catch (e) { out.half = true; } } return out; },
+    AU = AU || await get('auth'); out.in = !!AU; if (out.db.ok && AU) { rest1 = bad = 0; try { await look(); const h = HOSTS.find(x => (x.info || {}).room) || HOSTS[0]; if (h) out.bot = {on: on(h), ago: Math.round(ago(h)), room: !!(h.info || {}).room}; const r = await rest('rpc/room_me', {p_seen: 9e15}); const q = r.room || {}; out.server = q.server_on; out.state = q.state; out.say2 = q.say; await own.boss({on: !!r.admin}); } catch (e) { out.half = true; } } out.boss = await mine(); return out.boss ? out : {boss: false, t: out.t, net: out.gh.ok || out.db.ok}; },   // the parts by name are only for the owner of ADK
+  async boss(b) { AU = AU || await get('auth'); if (AU && (await mine()) !== !!b.on) await put('boss', b.on ? AU.id : null); return {ok: true}; },
   async us() { const d = await http('/rest/v1/rpc/us_info', {}).catch(() => null); return d && typeof d === 'object' ? d : {}; },
   async login(b) { if (typeof DecompressionStream === 'undefined') return {error: 'This device is too old for the web app. It needs iOS or iPadOS 16.4 or newer'};
     const email = String(b.email || '').trim(), t = await http('/auth/v1/token?grant_type=password', {email, password: b.pw}); await leave(true); await keepAuth(t, email); await put('kind', b.kind); WANT = null;
@@ -160,7 +163,7 @@ const own = {
   async status() { AU = AU || await get('auth'); if (!AU) return {in: false}; if (await locked()) return {in: true, locked: true, email: AU.email}; let h = await host(), err; if (!h || Date.now() - seenAt > 5000) try { h = await look(); } catch (e) { if (e instanceof Out) return {in: false}; err = e.message; } if (!AU) return {in: false};
     let k = h && await token(h.dev), need; if (h && !k) try { const d = await hello(h); k = d.k; need = d.need_code; } catch (e) { h = null; } LAST = LAST || await get('last');
     let step, name; if (!h && !err && !HOSTS.length) try { const L = await own.docs(); if (!L.includes('settings')) { const p = ((await doc('profile')) || {}).data || {}; name = p.name; step = ['phone', 'gender', 'dob', 'nationality'].every(k => p[k]) ? 'ready' : 'about'; } } catch (e) {}   // made here, and no computer yet
-    return {in: true, step, name, email: AU.email, net: !err, busy: !!err && navigator.onLine !== false, need, host: h && {dev: h.dev, name: h.name, ...h.info}, hosts: HOSTS.map(x => ({dev: x.dev, name: x.name, on: on(x), ago: Math.round(ago(x)), run: !!(x.info || {}).run, room: !!(x.info || {}).room})), last: LAST && LAST.t}; },
+    return {in: true, step, name, email: AU.email, net: !err, busy: !!err && navigator.onLine !== false, boss: await mine(), need, host: h && {dev: h.dev, name: h.name, ...h.info}, hosts: HOSTS.map(x => ({dev: x.dev, name: x.name, on: on(x), ago: Math.round(ago(x)), run: !!(x.info || {}).run, room: !!(x.info || {}).room})), last: LAST && LAST.t}; },
   /* the ADK server: a bot without a computer of your own */
   async room() { const r = await rest('rpc/room_me', {p_seen: 9e15}); return {...r, notices: undefined, email: (AU || {}).email}; },
   async roomjoin() { await rest('rpc/room_join', {}); return own.room(); },
