@@ -204,7 +204,7 @@ const BOSS = {
   async ask(f, a, keep) { if (!this.on() || !this.READ.includes(f)) throw new Error('Only the owner of ADK can ask this'); const k = f + JSON.stringify(a || {}), c = this.c[k]; if (c && Date.now() - c.t < (keep || 8000)) return c.r;
     const b = JSON.stringify({f, a: a || {}}), r = await (window.ADK_WEB ? fetch(window.ADK_WEB + '_/admin', {method: 'POST', body: b}) : fetch('/api/admin', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-ADK': '1'}, body: b})).then(x => x.json()); if (r.error || !r.r) throw new Error(r.error || 'The online account did not answer'); this.c[k] = {t: Date.now(), r: r.r}; return r.r; },
   async all() { const [d, x, s] = await Promise.all([this.ask('adm_all', {}), this.ask('adm_more', {}), this.ask('adm_sub', {}).catch(() => ({people: {}}))]); if (x.own !== true) throw new Error('Only the owner of ADK can ask this'); return {d, x, s: s.people ? s : {people: {}}}; },
-  clean: t => String(t == null ? '' : t).replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[email]').replace(/\+?\d[\d ()-]{7,}\d/g, '[number]').slice(0, 220),
+  clean: t => String(t == null ? '' : t).replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[email]').replace(/\bADK-?[A-Z0-9]{4}-?[A-Z0-9]{2,}\b/g, '[code]').replace(/\+?\d[\d ()-]{7,}\d/g, '[number]').slice(0, 220),
   day: t => t ? new Date(t * 1000).toLocaleDateString('en-GB', {day: 'numeric', month: 'long', year: 'numeric'}) : null, at: t => t ? tfmt(t, true) : null,
   st(u) { return u.admin ? 'the owner, this is the person you talk to' : {wait: 'waits for approval', ok: 'approved', pause: 'paused by the owner', out: 'removed'}[u.state] || 'has an account, never asked for a place'; },
   sum: p => p ? {profit: AI.r2(p.pnl), trades: p.trades, won: p.wins, lost: p.losses} : null,
